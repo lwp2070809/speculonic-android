@@ -10,6 +10,7 @@ import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.network.model.Album
 import de.lwp2070809.speculonic.network.model.Artist
 import de.lwp2070809.speculonic.util.LogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,70 +45,30 @@ class ArtistDetailViewModel @AssistedInject constructor(
 
     fun loadArtistDetails(forceRefresh: Boolean = false, isManualRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (isManualRefresh) {
-                _uiState.update { it.copy(isRefreshing = true) }
-            }
-
+            if (isManualRefresh) _uiState.update { it.copy(isRefreshing = true) }
             try {
-                if (!forceRefresh) {
-                    val (cachedArtist, cachedAlbums) = repository.getCachedArtistDetails(artistId)
-                    if (cachedArtist != null && cachedAlbums.isNotEmpty()) {
-                        _uiState.update {
-                            it.copy(
-                                artist = cachedArtist,
-                                albums = cachedAlbums,
-                                isLoading = false,
-                                error = null
-                            )
-                        }
-                    } else {
-                        if (cachedArtist != null) {
-                            _uiState.update {
-                                it.copy(
-                                    artist = cachedArtist,
-                                    isLoading = false,
-                                    error = null
-                                )
-                            }
-                        } else if (!isManualRefresh) {
-                            _uiState.update { it.copy(isLoading = true) }
-                        }
-
-                        val (artist, albums) = repository.getArtistDetails(artistId, forceRefresh = true)
-                        _uiState.update {
-                            it.copy(
-                                artist = artist ?: it.artist,
-                                albums = albums,
-                                isLoading = false,
-                                isRefreshing = false,
-                                error = null
-                            )
-                        }
-                    }
-                } else {
-                    if (!isManualRefresh) {
-                        _uiState.update { it.copy(isLoading = true) }
-                    }
-                    val (artist, albums) = repository.getArtistDetails(artistId, forceRefresh = true)
+                val cached = if (!forceRefresh) repository.getCachedArtistDetails(artistId) else null
+                if (cached != null && cached.first != null && cached.second.isNotEmpty()) {
                     _uiState.update {
-                        it.copy(
-                            artist = artist ?: it.artist,
-                            albums = albums,
-                            isLoading = false,
-                            isRefreshing = false,
-                            error = null
-                        )
+                        it.copy(artist = cached.first, albums = cached.second, isLoading = false, error = null)
                     }
+                    return@launch
                 }
+                if (cached?.first != null) {
+                    _uiState.update { it.copy(artist = cached.first, isLoading = false, error = null) }
+                } else if (!isManualRefresh) {
+                    _uiState.update { it.copy(isLoading = true) }
+                }
+                val (artist, albums) = repository.getArtistDetails(artistId, forceRefresh = true)
+                _uiState.update {
+                    it.copy(artist = artist ?: it.artist, albums = albums, isLoading = false, isRefreshing = false, error = null)
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 LogManager.e("ArtistDetailViewModel: loadArtistDetails failed", e)
                 _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        error = if (it.artist == null || isManualRefresh) e.message else null
-                    )
+                    it.copy(isLoading = false, isRefreshing = false, error = if (it.artist == null || isManualRefresh) e.message else null)
                 }
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
@@ -115,7 +76,5 @@ class ArtistDetailViewModel @AssistedInject constructor(
         }
     }
 
-    fun clearError() {
-        _uiState.update { it.copy(error = null) }
-    }
+    fun clearError() = _uiState.update { it.copy(error = null) }
 }

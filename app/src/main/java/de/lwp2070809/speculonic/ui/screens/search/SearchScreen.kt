@@ -1,5 +1,6 @@
 package de.lwp2070809.speculonic.ui.screens.search
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -12,8 +13,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,33 +34,36 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.derivedStateOf
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import de.lwp2070809.speculonic.R
-import de.lwp2070809.speculonic.network.model.Album
-import de.lwp2070809.speculonic.network.model.Artist
+import de.lwp2070809.speculonic.ui.components.EmptyStateView
 import de.lwp2070809.speculonic.ui.components.SongListItem
+import de.lwp2070809.speculonic.ui.components.filterPlayableSongs
+import de.lwp2070809.speculonic.ui.components.playSongFromList
+import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
 import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
-import kotlinx.coroutines.launch
+import de.lwp2070809.speculonic.ui.composition.buildRequest
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +89,7 @@ fun SearchScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.observeResultMetadata(resultIds) }
     }
     val transcodeIncompatible = uiState.transcodeIncompatible
+    val songStrings = rememberSongListItemStrings()
     
     LaunchedEffect(uiState.error) {
         val error = uiState.error
@@ -138,41 +143,27 @@ fun SearchScreen(
                 uiState.results.artist.isEmpty()
             val showOfflineEmptyGuide = !isEffectivelyOnline && uiState.query.isBlank()
             val showNoMatchEmpty = uiState.query.isNotBlank() && !uiState.isLoading && hasNoResults
+            val localBannerRes = when {
+                !isEffectivelyOnline -> R.string.search_offline_local_tip
+                uiState.isLocalFallback -> R.string.search_online_failed_fallback_local
+                else -> null
+            }
 
             when {
                 showOfflineEmptyGuide -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_symbol_wifi_off),
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(R.string.search_offline_local_tip),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        )
-                    }
+                    EmptyStateView(
+                        message = stringResource(R.string.search_offline_local_tip),
+                        icon = painterResource(R.drawable.ic_symbol_wifi_off)
+                    )
                 }
                 showNoMatchEmpty -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!isEffectivelyOnline || uiState.isLocalFallback) {
-                            val bannerRes = if (!isEffectivelyOnline) {
-                                R.string.search_offline_local_tip
-                            } else {
-                                R.string.search_online_failed_fallback_local
-                            }
+                        if (localBannerRes != null) {
                             Text(
-                                text = stringResource(bannerRes),
+                                text = stringResource(localBannerRes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 24.dp)
@@ -194,17 +185,10 @@ fun SearchScreen(
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            bottom = bottomInset
-                        )
+                        contentPadding = PaddingValues(bottom = bottomInset)
                     ) {
-                        if ((!isEffectivelyOnline || uiState.isLocalFallback) && uiState.query.isNotBlank()) {
+                        if (localBannerRes != null && uiState.query.isNotBlank()) {
                             item(key = "local_search_notice", contentType = "search_notice") {
-                                val noticeRes = if (!isEffectivelyOnline) {
-                                    R.string.search_offline_local_tip
-                                } else {
-                                    R.string.search_online_failed_fallback_local
-                                }
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(8.dp),
@@ -213,7 +197,7 @@ fun SearchScreen(
                                         .padding(horizontal = 16.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = stringResource(noticeRes),
+                                        text = stringResource(localBannerRes),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -231,9 +215,12 @@ fun SearchScreen(
                                 key = { "artist_${it.id}" },
                                 contentType = { "artist_item" }
                             ) { artist ->
-                                ArtistSearchItem(artist) {
-                                    onArtistClick(artist.id)
-                                }
+                                SearchResultRow(
+                                    title = artist.name,
+                                    coverArt = artist.coverArt,
+                                    cornerRadius = 20.dp,
+                                    onClick = { onArtistClick(artist.id) }
+                                )
                             }
                         }
 
@@ -246,9 +233,13 @@ fun SearchScreen(
                                 key = { "album_${it.id}" },
                                 contentType = { "album_item" }
                             ) { album ->
-                                AlbumSearchItem(album) {
-                                    onAlbumClick(album.id)
-                                }
+                                SearchResultRow(
+                                    title = album.name,
+                                    subtitle = album.artist.orEmpty(),
+                                    coverArt = album.coverArt,
+                                    cornerRadius = 4.dp,
+                                    onClick = { onAlbumClick(album.id) }
+                                )
                             }
                         }
 
@@ -268,26 +259,16 @@ fun SearchScreen(
                                     isStreamingAllowed = isStreamingAllowed,
                                     transcodeIncompatible = transcodeIncompatible,
                                     onClick = {
-                                        val playableSongs = uiState.results.song.filter {
-                                            de.lwp2070809.speculonic.util.MediaFormatUtils.isSongPlayable(
-                                                song = it,
-                                                transcodeIncompatible = transcodeIncompatible,
-                                                isStreamingAllowed = isStreamingAllowed
-                                            )
-                                        }
-                                        val targetIndex = playableSongs.indexOfFirst { it.id == song.id }
-                                        if (targetIndex != -1) {
-                                            val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
-                                            if (mediaItems.isNotEmpty()) {
-                                                playbackController.play(mediaItems, targetIndex)
-                                            }
-                                        }
+                                        val playable = uiState.results.song.filterPlayableSongs(
+                                            transcodeIncompatible = transcodeIncompatible,
+                                            isStreamingAllowed = isStreamingAllowed
+                                        )
+                                        playbackController.playSongFromList(playable, song.id, mediaItemConverter)
                                     },
-                                    onStarClick = { star ->
-                                        viewModel.toggleStarSong(song.id, star)
-                                    },
+                                    onStarClick = { viewModel.toggleStarSong(song.id, it) },
                                     onDownloadClick = { downloadController.downloadSong(song) },
-                                    onRemoveDownloadClick = { downloadController.removeDownload(song.id) }
+                                    onRemoveDownloadClick = { downloadController.removeDownload(song.id) },
+                                    strings = songStrings
                                 )
                             }
                         }
@@ -313,42 +294,25 @@ fun SectionHeader(title: String) {
 }
 
 @Composable
-fun ArtistSearchItem(artist: Artist, onClick: () -> Unit) {
+private fun SearchResultRow(
+    title: String,
+    coverArt: String?,
+    cornerRadius: Dp,
+    onClick: () -> Unit,
+    subtitle: String? = null
+) {
     val coverRequester = LocalCoverArtRequester.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val model = androidx.compose.runtime.remember(artist.coverArt) {
-        coverRequester.buildCoverArtRequest(artist.coverArt, context, preferLocal = true, size = 200)
-    }
+    val model = remember(coverRequester, coverArt) { coverRequester.buildRequest(coverArt, preferLocal = true, size = 200) }
     ListItem(
+        supportingContent = subtitle?.let { { Text(it) } },
         leadingContent = {
             AsyncImage(
                 model = model,
                 contentDescription = null,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)),
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(cornerRadius)),
                 contentScale = ContentScale.Crop
             )
         },
-        modifier = Modifier.clickable { onClick() }
-    ) { Text(artist.name) }
-}
-
-@Composable
-fun AlbumSearchItem(album: Album, onClick: () -> Unit) {
-    val coverRequester = LocalCoverArtRequester.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val model = androidx.compose.runtime.remember(album.coverArt) {
-        coverRequester.buildCoverArtRequest(album.coverArt, context, preferLocal = true, size = 200)
-    }
-    ListItem(
-        supportingContent = { Text(album.artist ?: "") },
-        leadingContent = {
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)),
-                contentScale = ContentScale.Crop
-            )
-        },
-        modifier = Modifier.clickable { onClick() }
-    ) { Text(album.name) }
+        modifier = Modifier.clickable(onClick = onClick)
+    ) { Text(title) }
 }

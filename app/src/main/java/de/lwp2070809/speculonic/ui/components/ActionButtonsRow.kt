@@ -13,20 +13,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,26 +42,17 @@ fun ActionButtonsRow(
     isPlayAllEnabled: Boolean = true,
     isShuffleEnabled: Boolean = true
 ) {
-    var showDownloadAllDialog by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var showDownloadAllDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showDownloadAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showDownloadAllDialog = false },
-            title = { Text(stringResource(R.string.confirm_download_all_title)) },
-            text = { Text(stringResource(R.string.confirm_download_all_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDownloadAllDialog = false
-                    onDownloadAll()
-                }) {
-                    Text(stringResource(R.string.confirm))
-                }
+        ConfirmDialog(
+            title = stringResource(R.string.confirm_download_all_title),
+            message = stringResource(R.string.confirm_download_all_message),
+            onConfirm = {
+                showDownloadAllDialog = false
+                onDownloadAll()
             },
-            dismissButton = {
-                TextButton(onClick = { showDownloadAllDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
+            onDismiss = { showDownloadAllDialog = false }
         )
     }
 

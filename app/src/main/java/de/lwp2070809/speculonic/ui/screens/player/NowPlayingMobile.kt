@@ -3,7 +3,6 @@ package de.lwp2070809.speculonic.ui.screens.player
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,17 +23,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
-import de.lwp2070809.speculonic.ui.screens.player.components.ArtworkView
 import de.lwp2070809.speculonic.ui.screens.player.components.ExtraControls
 import de.lwp2070809.speculonic.ui.screens.player.components.MainControls
 import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingTopBar
 import de.lwp2070809.speculonic.ui.screens.player.components.PlaybackSeekBar
 import de.lwp2070809.speculonic.ui.screens.player.components.SongInfo
+import de.lwp2070809.speculonic.ui.screens.player.components.SquareArtworkCard
 
 /**
  * 手机移动端（窄屏）沉浸式播放器单栏布局。
@@ -90,26 +86,12 @@ fun NowPlayingMobile(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // 封面与歌词切换双向过渡区
-                val lyricsAlpha by animateFloatAsState(
+                val lyricsProgress by animateFloatAsState(
                     targetValue = if (showLyrics) 1f else 0f,
                     animationSpec = tween(durationMillis = 250),
-                    label = "LyricsAlpha"
+                    label = "LyricsTransition"
                 )
-                val artworkAlpha by animateFloatAsState(
-                    targetValue = if (showLyrics) 0f else 1f,
-                    animationSpec = tween(durationMillis = 250),
-                    label = "ArtworkAlpha"
-                )
-                val lyricsScale by animateFloatAsState(
-                    targetValue = if (showLyrics) 1f else 0.92f,
-                    animationSpec = tween(durationMillis = 250),
-                    label = "LyricsScale"
-                )
-                val artworkScale by animateFloatAsState(
-                    targetValue = if (showLyrics) 0.92f else 1f,
-                    animationSpec = tween(durationMillis = 250),
-                    label = "ArtworkScale"
-                )
+                val artworkAlpha = 1f - lyricsProgress
 
                 Box(
                     modifier = Modifier
@@ -119,62 +101,41 @@ fun NowPlayingMobile(
                     contentAlignment = Alignment.Center
                 ) {
                     if (artworkAlpha > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .layout { measurable, constraints ->
-                                    val side = minOf(constraints.maxWidth, constraints.maxHeight)
-                                    val placeable = measurable.measure(Constraints.fixed(side, side))
-                                    layout(side, side) {
-                                        placeable.placeRelative(0, 0)
-                                    }
-                                }
-                                .clip(RoundedCornerShape(24.dp))
-                                .clickable { onToggleLyrics() }
-                                .graphicsLayer {
-                                    alpha = artworkAlpha
-                                    scaleX = artworkScale
-                                    scaleY = artworkScale
-                                }
-                        ) {
-                            ArtworkView(
-                                artworkId = playbackState.artworkId,
-                                artworkUri = playbackState.artworkUri
-                            )
-                        }
+                        val artworkScale = 0.92f + 0.08f * artworkAlpha
+                        SquareArtworkCard(
+                            artworkId = playbackState.artworkId,
+                            artworkUri = playbackState.artworkUri,
+                            onClick = onToggleLyrics,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = artworkAlpha
+                                scaleX = artworkScale
+                                scaleY = artworkScale
+                            }
+                        )
                     }
 
-                    if (lyricsAlpha > 0f) {
+                    if (lyricsProgress > 0f) {
+                        val lyricsScale = 0.92f + 0.08f * lyricsProgress
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(24.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                                 .graphicsLayer {
-                                    alpha = lyricsAlpha
+                                    alpha = lyricsProgress
                                     scaleX = lyricsScale
                                     scaleY = lyricsScale
                                 }
                         ) {
-                            if (uiState.isLoadingLyrics) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clickable { onToggleLyrics() },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator()
-                                }
-                            } else {
-                                LyricsView(
-                                    lyricsLines = uiState.lyricsLines,
-                                    rawLyrics = uiState.rawLyrics,
-                                    currentPositionFlow = playbackController.currentPosition,
-                                    isLoading = uiState.isLoadingLyrics,
-                                    onSeek = { playbackController.seekTo(it) },
-                                    onClick = onToggleLyrics,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            LyricsView(
+                                lyricsLines = uiState.lyricsLines,
+                                rawLyrics = uiState.rawLyrics,
+                                currentPositionFlow = playbackController.currentPosition,
+                                isLoading = uiState.isLoadingLyrics,
+                                onSeek = { playbackController.seekTo(it) },
+                                onClick = onToggleLyrics,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }

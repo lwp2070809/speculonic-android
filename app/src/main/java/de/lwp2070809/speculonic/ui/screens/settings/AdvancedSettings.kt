@@ -48,16 +48,11 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -97,6 +92,7 @@ import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.screens.settings.components.BindSettingsTopBar
+import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsDropdown
 import de.lwp2070809.speculonic.util.LogLevel
 import de.lwp2070809.speculonic.util.LogManager
 
@@ -146,41 +142,12 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
                         bottom = SettingsConstants.PAGE_PADDING + LocalMiniPlayerBottomInset.current
                     )
             ) {
-                var expandedLogLevel by remember { mutableStateOf(false) }
-                val logLevels = LogLevel.entries
-
-                ExposedDropdownMenuBox(
-                    expanded = expandedLogLevel,
-                    onExpandedChange = { expandedLogLevel = !expandedLogLevel },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = uiState.logLevel.name,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(stringResource(R.string.log_level)) },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedLogLevel) },
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, true)
-                    )
-                    ExposedDropdownMenu(
-                        expanded = expandedLogLevel,
-                        onDismissRequest = { expandedLogLevel = false }
-                    ) {
-                        logLevels.forEach { level ->
-                            DropdownMenuItem(
-                                text = { Text(level.name) },
-                                onClick = {
-                                    viewModel.updateLogLevel(level)
-                                    expandedLogLevel = false
-                                },
-                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
-                            )
-                        }
-                    }
-                }
+                SettingsDropdown(
+                    label = stringResource(R.string.log_level),
+                    selectedOption = uiState.logLevel,
+                    options = LogLevel.entries.map { it to it.name },
+                    onOptionSelected = viewModel::updateLogLevel
+                )
 
                 Spacer(modifier = Modifier.height(SettingsConstants.SPACER_HEIGHT_EXTRA_LARGE))
 
@@ -338,84 +305,37 @@ fun LogViewerPane(
                         fontWeight = FontWeight.Bold
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // 级别筛选下拉
-                        Box {
-                            IconButton(onClick = { levelMenuExpanded = true }) {
-                                Icon(
-                                    painterResource(id = R.drawable.ic_symbol_filter_list),
-                                    contentDescription = stringResource(R.string.log_level),
-                                    tint = if (filterLevel != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = levelMenuExpanded,
-                                onDismissRequest = { levelMenuExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = stringResource(R.string.log_level_all),
-                                            color = if (filterLevel == null) MaterialTheme.colorScheme.primary else Color.Unspecified
-                                        )
-                                    },
-                                    onClick = { filterLevel = null; levelMenuExpanded = false }
-                                )
-                                LogLevel.entries.filter { it.isFilterable }.forEach { level ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = level.name,
-                                                color = if (filterLevel == level) MaterialTheme.colorScheme.primary else Color.Unspecified
-                                            )
-                                        },
-                                        onClick = { filterLevel = level; levelMenuExpanded = false }
-                                    )
-                                }
-                            }
+                        val levelOptions = buildList<Pair<LogLevel?, String>> {
+                            add(null to stringResource(R.string.log_level_all))
+                            LogLevel.entries.filter { it.isFilterable }.forEach { add(it to it.name) }
                         }
+                        LogFilterMenuButton(
+                            iconRes = R.drawable.ic_symbol_filter_list,
+                            contentDescription = stringResource(R.string.log_level),
+                            selected = filterLevel,
+                            options = levelOptions,
+                            expanded = levelMenuExpanded,
+                            onExpandedChange = { levelMenuExpanded = it },
+                            onSelected = { filterLevel = it }
+                        )
 
-                        // 模块 Tag 筛选下拉
-                        Box {
-                            IconButton(onClick = { tagMenuExpanded = true }) {
-                                Icon(
-                                    painterResource(id = R.drawable.ic_symbol_dns),
-                                    contentDescription = stringResource(R.string.log_tag_all),
-                                    tint = if (filterTag != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = tagMenuExpanded,
-                                onDismissRequest = { tagMenuExpanded = false }
-                            ) {
-                                val tagItems = listOf(
-                                    null to stringResource(R.string.log_tag_all),
-                                    LogTag.PLAYBACK to stringResource(R.string.log_tag_playback),
-                                    LogTag.NETWORK to stringResource(R.string.log_tag_network),
-                                    LogTag.SYNC to stringResource(R.string.log_tag_sync),
-                                    LogTag.CACHE to stringResource(R.string.log_tag_cache),
-                                    LogTag.APP to stringResource(R.string.log_tag_app)
-                                )
-                                tagItems.forEach { (tag, label) ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = label,
-                                                color = if (filterTag == tag) MaterialTheme.colorScheme.primary else Color.Unspecified
-                                            )
-                                        },
-                                        onClick = { filterTag = tag; tagMenuExpanded = false }
-                                    )
-                                }
-                            }
-                        }
+                        val tagOptions = listOf(
+                            null to stringResource(R.string.log_tag_all),
+                            LogTag.PLAYBACK to stringResource(R.string.log_tag_playback),
+                            LogTag.NETWORK to stringResource(R.string.log_tag_network),
+                            LogTag.SYNC to stringResource(R.string.log_tag_sync),
+                            LogTag.CACHE to stringResource(R.string.log_tag_cache),
+                            LogTag.APP to stringResource(R.string.log_tag_app)
+                        )
+                        LogFilterMenuButton(
+                            iconRes = R.drawable.ic_symbol_dns,
+                            contentDescription = stringResource(R.string.log_tag_all),
+                            selected = filterTag,
+                            options = tagOptions,
+                            expanded = tagMenuExpanded,
+                            onExpandedChange = { tagMenuExpanded = it },
+                            onSelected = { filterTag = it }
+                        )
 
                         // 更多操作下拉菜单（分享、复制、清空）
                         Box {
@@ -568,6 +488,43 @@ fun LogViewerPane(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> LogFilterMenuButton(
+    iconRes: Int,
+    contentDescription: String,
+    selected: T,
+    options: List<Pair<T, String>>,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelected: (T) -> Unit
+) {
+    Box {
+        IconButton(onClick = { onExpandedChange(true) }) {
+            Icon(
+                painterResource(id = iconRes),
+                contentDescription = contentDescription,
+                tint = if (selected != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            color = if (selected == value) MaterialTheme.colorScheme.primary else Color.Unspecified
+                        )
+                    },
+                    onClick = {
+                        onSelected(value)
+                        onExpandedChange(false)
+                    }
+                )
             }
         }
     }

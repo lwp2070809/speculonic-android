@@ -1,12 +1,8 @@
 package de.lwp2070809.speculonic.ui.screens.discover
 
 import android.widget.Toast
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
-import de.lwp2070809.speculonic.R
-
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,50 +13,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.Album
-import de.lwp2070809.speculonic.network.model.Song
-import de.lwp2070809.speculonic.ui.components.SongListItem
-import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
-import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
+import de.lwp2070809.speculonic.ui.components.EmptyStateView
+import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.composition.LocalNavigator
-import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 import de.lwp2070809.speculonic.ui.navigation.AppRoute
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,24 +105,10 @@ fun DiscoverScreen(
         val showOffline = forceShowOfflineMessage || (!isOnline && showEmptyState && isEmpty)
         
         if (showOffline) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_wifi_off),
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.offline_mode),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            EmptyStateView(
+                message = stringResource(R.string.offline_mode),
+                icon = painterResource(R.drawable.ic_symbol_wifi_off)
+            )
         } else if (isEmpty && uiState.isLoading) {
             Column(
                 modifier = Modifier
@@ -162,25 +132,12 @@ fun DiscoverScreen(
                 )
             }
         } else if (showEmptyState && isEmpty) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            EmptyStateView(
+                message = stringResource(R.string.no_content_available),
+                icon = painterResource(R.drawable.ic_symbol_library_music),
+                iconSize = 72.dp,
+                iconTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
             ) {
-                Icon(
-                    painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_library_music),
-                    contentDescription = null,
-                    modifier = Modifier.size(72.dp),
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.no_content_available),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Spacer(modifier = Modifier.height(24.dp))
                 Button(
                     onClick = { viewModel.refreshData() },
@@ -205,18 +162,16 @@ fun DiscoverScreen(
                 contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + LocalMiniPlayerBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                
                 if (uiState.pinnedPlaylists.isNotEmpty()) {
                     item(key = "pinned_playlists", contentType = "playlist_row") {
                         SectionHeader(title = stringResource(R.string.pinned_playlists))
                         PlaylistRow(
                             playlists = uiState.pinnedPlaylists,
-                            onPlaylistClick = { onPlaylistClick(it) }
+                            onPlaylistClick = onPlaylistClick
                         )
                     }
                 }
 
-                
                 if (uiState.favoriteSongs.isNotEmpty()) {
                     item(key = "favorite_songs", contentType = "favorite_songs_section") {
                         SectionHeader(
@@ -229,65 +184,34 @@ fun DiscoverScreen(
                             isStreamingAllowed = isStreamingAllowed,
                             transcodeIncompatible = transcodeIncompatible,
                             onSongClick = { song ->
-                                if (isDualPane) {
-                                    navigator?.navigate(AppRoute.PlaybackQueue)
-                                }
+                                if (isDualPane) navigator?.navigate(AppRoute.PlaybackQueue)
                                 viewModel.playFavoriteSong(song, isStreamingAllowed = isStreamingAllowed)
                             },
-                            onStarClick = { songId, star ->
-                                viewModel.toggleStarSong(songId, star)
-                            }
+                            onStarClick = viewModel::toggleStarSong
                         )
                     }
                 }
 
-                
-                if (uiState.favoriteAlbums.isNotEmpty()) {
-                    item(key = "favorite_albums", contentType = "album_row") {
-                        SectionHeader(
-                            title = stringResource(R.string.favorite_albums),
-                            onViewAllClick = onViewAllFavoriteAlbums
-                        )
-                        AlbumRow(
-                            albums = uiState.favoriteAlbums,
-                            onAlbumClick = { onAlbumClick(it.id) }
-                        )
-                    }
-                }
-
-                if (uiState.recentlyAdded.isNotEmpty()) {
-                    item(key = "recently_added", contentType = "album_row") {
-                        SectionHeader(title = stringResource(R.string.recently_added))
-                        AlbumRow(
-                            albums = uiState.recentlyAdded,
-                            onAlbumClick = { onAlbumClick(it.id) }
-                        )
-                    }
-                }
-
-                if (uiState.randomAlbums.isNotEmpty()) {
-                    item(key = "random_albums", contentType = "album_row") {
-                        SectionHeader(title = stringResource(R.string.random_albums))
-                        AlbumRow(
-                            albums = uiState.randomAlbums,
-                            onAlbumClick = { onAlbumClick(it.id) }
-                        )
-                    }
-                }
-
-                if (uiState.mostPlayed.isNotEmpty()) {
-                    item(key = "most_played", contentType = "album_row") {
-                        SectionHeader(title = stringResource(R.string.most_played))
-                        AlbumRow(
-                            albums = uiState.mostPlayed,
-                            onAlbumClick = { onAlbumClick(it.id) }
-                        )
-                    }
-                }
+                albumSection("favorite_albums", R.string.favorite_albums, uiState.favoriteAlbums, onAlbumClick, onViewAllFavoriteAlbums)
+                albumSection("recently_added", R.string.recently_added, uiState.recentlyAdded, onAlbumClick)
+                albumSection("random_albums", R.string.random_albums, uiState.randomAlbums, onAlbumClick)
+                albumSection("most_played", R.string.most_played, uiState.mostPlayed, onAlbumClick)
             }
         }
+    }
+}
 
-
+private fun LazyListScope.albumSection(
+    key: String,
+    @StringRes titleRes: Int,
+    albums: List<Album>,
+    onAlbumClick: (String) -> Unit,
+    onViewAllClick: (() -> Unit)? = null
+) {
+    if (albums.isEmpty()) return
+    item(key = key, contentType = "album_row") {
+        SectionHeader(title = stringResource(titleRes), onViewAllClick = onViewAllClick)
+        AlbumRow(albums = albums, onAlbumClick = { onAlbumClick(it.id) })
     }
 }
 

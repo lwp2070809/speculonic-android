@@ -11,13 +11,11 @@ import de.lwp2070809.speculonic.data.DownloadTracker
 import de.lwp2070809.speculonic.data.SafDirectoryHelper
 import de.lwp2070809.speculonic.data.db.AppDatabase
 import de.lwp2070809.speculonic.util.LogManager
+import de.lwp2070809.speculonic.util.MediaFormatUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.DecimalFormat
-import kotlin.math.log10
-import kotlin.math.pow
 
 @OptIn(UnstableApi::class)
 class CacheOperations @javax.inject.Inject constructor(
@@ -153,11 +151,7 @@ class CacheOperations @javax.inject.Inject constructor(
         val externalBytes = if (isSafEnabled) {
             runBestEffort("CacheOperations: Failed to calculate external cache size", 0L, warnOnly = true) {
                 SafDirectoryHelper.listChildEntries(context, cacheLocation.toUri()).sumOf { entry ->
-                    if (de.lwp2070809.speculonic.util.FormatUtils.isSupportedAudioFile(entry.name)) {
-                        entry.size
-                    } else {
-                        0L
-                    }
+                    if (MediaFormatUtils.isSupportedAudioFile(entry.name)) entry.size else 0L
                 }
             }
         } else {
@@ -170,17 +164,10 @@ class CacheOperations @javax.inject.Inject constructor(
     private fun getDirectorySize(directory: File?): Long {
         if (directory == null || !directory.exists()) return 0L
         var size: Long = 0
-        directory.listFiles()?.forEach { file -> 
-            size += if (file.isDirectory) getDirectorySize(file) else file.length() 
+        directory.listFiles()?.forEach { file ->
+            size += if (file.isDirectory) getDirectorySize(file) else file.length()
         }
         return size
-    }
-
-    fun formatFileSize(size: Long): String {
-        if (size <= 0) return "0 B"
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        val digitGroups = (log10(size.toDouble()) / log10(1024.0)).toInt()
-        return DecimalFormat("#,##0.#").format(size / 1024.0.pow(digitGroups.toDouble())) + " " + units[digitGroups]
     }
 }
 

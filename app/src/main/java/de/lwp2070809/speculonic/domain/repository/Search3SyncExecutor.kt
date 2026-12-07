@@ -8,8 +8,10 @@ import de.lwp2070809.speculonic.network.model.Album
 import de.lwp2070809.speculonic.network.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.SelectBuilder
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -65,7 +67,6 @@ private class Search3ChannelBuffers {
 internal class Search3SyncExecutor(
     private val api: SubsonicService,
     private val musicDao: MusicDao,
-    private val entityMapper: EntityMapper,
     private val albumListHelper: AlbumListSyncHelper,
     private val json: Json,
     private val runInTransaction: suspend (suspend () -> Unit) -> Unit
@@ -175,30 +176,23 @@ internal class Search3SyncExecutor(
         buffers: Search3ChannelBuffers
     ) {
         select<Unit> {
-            if (open.artist) {
-                channels.artist.onReceiveCatching { res ->
-                    res.getOrNull()?.let { buffers.artists.addAll(it) }
-                    if (res.isClosed) open.artist = false
-                }
-            }
-            if (open.album) {
-                channels.album.onReceiveCatching { res ->
-                    res.getOrNull()?.let { buffers.albums.addAll(it) }
-                    if (res.isClosed) open.album = false
-                }
-            }
-            if (open.song) {
-                channels.song.onReceiveCatching { res ->
-                    res.getOrNull()?.let { buffers.songs.addAll(it) }
-                    if (res.isClosed) open.song = false
-                }
-            }
-            if (open.tempId) {
-                channels.tempId.onReceiveCatching { res ->
-                    res.getOrNull()?.let { buffers.tempIds.addAll(it) }
-                    if (res.isClosed) open.tempId = false
-                }
-            }
+            receiveBatch(open.artist, channels.artist, buffers.artists) { open.artist = false }
+            receiveBatch(open.album, channels.album, buffers.albums) { open.album = false }
+            receiveBatch(open.song, channels.song, buffers.songs) { open.song = false }
+            receiveBatch(open.tempId, channels.tempId, buffers.tempIds) { open.tempId = false }
+        }
+    }
+
+    private fun <T> SelectBuilder<Unit>.receiveBatch(
+        isOpen: Boolean,
+        channel: Channel<List<T>>,
+        target: MutableList<T>,
+        onClosed: () -> Unit
+    ) {
+        if (!isOpen) return
+        channel.onReceiveCatching { res ->
+            res.getOrNull()?.let(target::addAll)
+            if (res.isClosed) onClosed()
         }
     }
 
@@ -212,7 +206,7 @@ internal class Search3SyncExecutor(
             }
             for (batch in buffers.songs.chunked(BATCH_SIZE)) {
                 val localById = musicDao.getSongsMetadataByIds(batch.map { it.id }).associateBy { it.id }
-                musicDao.insertSongs(batch.map { song -> entityMapper.mergeSyncSong(song, localById[song.id]) })
+                musicDao.insertSongs(batch.map { song -> EntityMapper.mergeSyncSong(song, localById[song.id]) })
             }
             buffers.tempIds.chunked(BATCH_SIZE).forEach { musicDao.insertSyncTempIds(it) }
         }

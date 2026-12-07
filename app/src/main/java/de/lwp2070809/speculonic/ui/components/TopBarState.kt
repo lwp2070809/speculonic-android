@@ -2,9 +2,14 @@ package de.lwp2070809.speculonic.ui.components
 
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import java.util.UUID
 
 data class TopBarStateData(
     val title: String,
@@ -72,5 +77,32 @@ class TopBarState {
         this.showSearch = state.showSearch
         this.showBack = state.showBack
         this.currentToken = state.token
+    }
+}
+
+@Composable
+fun BindTopBar(
+    topBarState: TopBarState,
+    title: String,
+    actions: @Composable RowScope.() -> Unit = {},
+    onBackClickOverride: (() -> Unit)? = null,
+    showSearch: Boolean = false,
+    showBack: Boolean? = true
+) {
+    val screenToken = remember { UUID.randomUUID().toString() }
+    val currentActions by rememberUpdatedState(actions)
+    val currentBackOverride by rememberUpdatedState(onBackClickOverride)
+    LaunchedEffect(topBarState, screenToken, title, showSearch, showBack, onBackClickOverride != null) {
+        topBarState.update(
+            title = title,
+            actions = { currentActions() },
+            onBackClickOverride = if (onBackClickOverride != null) { { currentBackOverride?.invoke() } } else null,
+            showSearch = showSearch,
+            showBack = showBack,
+            token = screenToken
+        )
+    }
+    DisposableEffect(topBarState, screenToken) {
+        onDispose { topBarState.clear(screenToken) }
     }
 }

@@ -54,6 +54,7 @@ class ConnectionPrefsImpl(
 ) : ConnectionPrefs {
 
     private val appContext: Context = context.applicationContext
+    private val networkPrefs by lazy { appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE) }
 
     private val initScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val credentialsMutex = Mutex()
@@ -217,25 +218,15 @@ class ConnectionPrefsImpl(
         }
     }
 
-    override val allowInsecureConnections: Flow<Boolean> =
-        settingsStore.data.map { it[TRUST_ALL_CERTIFICATES] ?: false }.distinctUntilChanged()
+    override val allowInsecureConnections: Flow<Boolean> = settingsStore.observe(TRUST_ALL_CERTIFICATES, false)
 
     override suspend fun saveAllowInsecureConnections(allow: Boolean) {
-        settingsStore.edit { preferences ->
-            preferences[TRUST_ALL_CERTIFICATES] = allow
-        }
-        setAllowInsecureConnectionsSync(allow)
+        settingsStore.set(TRUST_ALL_CERTIFICATES, allow)
+        networkPrefs.edit().putBoolean("trust_all_certificates", allow).apply()
     }
 
-    override fun getAllowInsecureConnectionsSync(): Boolean {
-        return appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean("trust_all_certificates", false)
-    }
-
-    override fun setAllowInsecureConnectionsSync(allow: Boolean) {
-        appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean("trust_all_certificates", allow).apply()
-    }
+    override fun getAllowInsecureConnectionsSync(): Boolean =
+        networkPrefs.getBoolean("trust_all_certificates", false)
 
     private fun decodeCapabilitiesOrNull(jsonString: String?): ServerCapabilities? {
         if (jsonString == null) return null
@@ -253,65 +244,25 @@ class ConnectionPrefsImpl(
 
     override suspend fun saveServerCapabilities(caps: ServerCapabilities?) {
         val jsonString = caps?.let { Json.encodeToString(ServerCapabilities.serializer(), it) }
-        settingsStore.edit { preferences ->
-            if (jsonString == null) {
-                preferences.remove(SERVER_CAPABILITIES_JSON)
-            } else {
-                preferences[SERVER_CAPABILITIES_JSON] = jsonString
-            }
-        }
-        setServerCapabilitiesSync(caps)
+        settingsStore.set(SERVER_CAPABILITIES_JSON, jsonString)
+        networkPrefs.edit().putString("server_capabilities_json", jsonString).apply()
     }
 
-    override fun getServerCapabilitiesSync(): ServerCapabilities? {
-        val jsonString = appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("server_capabilities_json", null)
-        return decodeCapabilitiesOrNull(jsonString)
-    }
-
-    override fun setServerCapabilitiesSync(caps: ServerCapabilities?) {
-        val jsonString = caps?.let { Json.encodeToString(ServerCapabilities.serializer(), it) }
-        appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString("server_capabilities_json", jsonString).apply()
-    }
-
-    override val lastPingTime: Flow<Long> =
-        settingsStore.data.map { it[LAST_PING_TIME] ?: 0L }.distinctUntilChanged()
+    override fun getServerCapabilitiesSync(): ServerCapabilities? =
+        decodeCapabilitiesOrNull(networkPrefs.getString("server_capabilities_json", null))
 
     override suspend fun saveLastPingTime(time: Long) {
-        settingsStore.edit { preferences ->
-            preferences[LAST_PING_TIME] = time
-        }
-        setLastPingTimeSync(time)
+        settingsStore.set(LAST_PING_TIME, time)
+        networkPrefs.edit().putLong("last_ping_time", time).apply()
     }
 
-    override fun getLastPingTimeSync(): Long {
-        return appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
-            .getLong("last_ping_time", 0L)
-    }
+    override fun getLastPingTimeSync(): Long = networkPrefs.getLong("last_ping_time", 0L)
 
-    override fun setLastPingTimeSync(time: Long) {
-        appContext.getSharedPreferences(NETWORK_PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putLong("last_ping_time", time).apply()
-    }
+    override val offlineModeEnabled: Flow<Boolean> = settingsStore.observe(OFFLINE_MODE_ENABLED, false)
+    override suspend fun saveOfflineModeEnabled(enabled: Boolean) = settingsStore.set(OFFLINE_MODE_ENABLED, enabled)
 
-    override val offlineModeEnabled: Flow<Boolean> =
-        settingsStore.data.map { it[OFFLINE_MODE_ENABLED] ?: false }.distinctUntilChanged()
-
-    override suspend fun saveOfflineModeEnabled(enabled: Boolean) {
-        settingsStore.edit { preferences ->
-            preferences[OFFLINE_MODE_ENABLED] = enabled
-        }
-    }
-
-    override val autoOfflineOnMetered: Flow<Boolean> =
-        settingsStore.data.map { it[AUTO_OFFLINE_ON_METERED] ?: false }.distinctUntilChanged()
-
-    override suspend fun saveAutoOfflineOnMetered(enabled: Boolean) {
-        settingsStore.edit { preferences ->
-            preferences[AUTO_OFFLINE_ON_METERED] = enabled
-        }
-    }
+    override val autoOfflineOnMetered: Flow<Boolean> = settingsStore.observe(AUTO_OFFLINE_ON_METERED, false)
+    override suspend fun saveAutoOfflineOnMetered(enabled: Boolean) = settingsStore.set(AUTO_OFFLINE_ON_METERED, enabled)
 
     override suspend fun toggleManualOfflineMode(): Pair<Boolean, Boolean> {
         var wasAutoOffline = false

@@ -124,20 +124,18 @@ object LogManager {
         }
     }
 
-    private fun triggerEasterEggGroup(id: Int) {
-        val group = easterEggs.find { it.id == id } ?: return
+    private fun emitEasterEggGroup(group: EasterEggGroup) {
         group.messages.forEach { msg ->
             addLogAndPrint(LogLevel.INFO, LogTag.APP, "${msg.speaker}: ${msg.message}", isEasterEgg = true)
         }
     }
 
+    private fun triggerEasterEggGroup(id: Int) {
+        easterEggs.find { it.id == id }?.let(::emitEasterEggGroup)
+    }
+
     private fun triggerRandomEasterEgg() {
-        val available = easterEggs.filter { it.id != 1 }
-        if (available.isEmpty()) return
-        val group = available.random()
-        group.messages.forEach { msg ->
-            addLogAndPrint(LogLevel.INFO, LogTag.APP, "${msg.speaker}: ${msg.message}", isEasterEgg = true)
-        }
+        easterEggs.filter { it.id != 1 }.takeIf { it.isNotEmpty() }?.random()?.let(::emitEasterEggGroup)
     }
 
     @Synchronized
@@ -186,33 +184,20 @@ object LogManager {
         crashFile.writeText(sb.toString())
     }
 
-    fun d(message: String) = d(LogTag.APP, message)
-    fun d(tag: String, message: String) {
-        if (LogLevel.DEBUG.priority < minLevel.priority) return
+    private fun log(level: LogLevel, tag: String, message: String, throwable: Throwable? = null) {
+        if (level.priority < minLevel.priority) return
         val (finalTag, finalMsg) = parseTagAndMessage(tag, message)
-        addLogAndPrint(LogLevel.DEBUG, finalTag, finalMsg)
+        addLogAndPrint(level, finalTag, finalMsg, throwable)
     }
 
-    fun i(message: String) = i(LogTag.APP, message)
-    fun i(tag: String, message: String) {
-        if (LogLevel.INFO.priority < minLevel.priority) return
-        val (finalTag, finalMsg) = parseTagAndMessage(tag, message)
-        addLogAndPrint(LogLevel.INFO, finalTag, finalMsg)
-    }
-
-    fun w(message: String, throwable: Throwable? = null) = w(LogTag.APP, message, throwable)
-    fun w(tag: String, message: String, throwable: Throwable? = null) {
-        if (LogLevel.WARN.priority < minLevel.priority) return
-        val (finalTag, finalMsg) = parseTagAndMessage(tag, message)
-        addLogAndPrint(LogLevel.WARN, finalTag, finalMsg, throwable)
-    }
-
-    fun e(message: String, throwable: Throwable? = null) = e(LogTag.APP, message, throwable)
-    fun e(tag: String, message: String, throwable: Throwable? = null) {
-        if (LogLevel.ERROR.priority < minLevel.priority) return
-        val (finalTag, finalMsg) = parseTagAndMessage(tag, message)
-        addLogAndPrint(LogLevel.ERROR, finalTag, finalMsg, throwable)
-    }
+    fun d(message: String) = log(LogLevel.DEBUG, LogTag.APP, message)
+    fun d(tag: String, message: String) = log(LogLevel.DEBUG, tag, message)
+    fun i(message: String) = log(LogLevel.INFO, LogTag.APP, message)
+    fun i(tag: String, message: String) = log(LogLevel.INFO, tag, message)
+    fun w(message: String, throwable: Throwable? = null) = log(LogLevel.WARN, LogTag.APP, message, throwable)
+    fun w(tag: String, message: String, throwable: Throwable? = null) = log(LogLevel.WARN, tag, message, throwable)
+    fun e(message: String, throwable: Throwable? = null) = log(LogLevel.ERROR, LogTag.APP, message, throwable)
+    fun e(tag: String, message: String, throwable: Throwable? = null) = log(LogLevel.ERROR, tag, message, throwable)
 
     private fun parseTagAndMessage(tag: String, message: String): Pair<String, String> {
         if (tag != LogTag.APP) {
@@ -369,11 +354,6 @@ object LogManager {
             val separatorBytes = if (selected.isEmpty()) 0 else 1
             if (usedBytes + separatorBytes + lineBytes > maxBytes) {
                 truncated = true
-                if (selected.isEmpty()) {
-                    val noticeBytes = CLIPBOARD_TRUNCATION_NOTICE.encodeToByteArray().size
-                    val singleBudget = (maxBytes - noticeBytes).coerceAtLeast(0)
-                    return (CLIPBOARD_TRUNCATION_NOTICE + FormatUtils.truncateUtf8(line, singleBudget)) to true
-                }
                 break
             }
             selected.add(line to lineBytes)
@@ -390,11 +370,11 @@ object LogManager {
             val removed = selected.removeAt(selected.lastIndex)
             usedBytes -= removed.second + if (selected.isEmpty()) 0 else 1
         }
-        if (selected.isEmpty()) {
-            val newestLine = entries.last().format(isKaguya)
-            return (CLIPBOARD_TRUNCATION_NOTICE + FormatUtils.truncateUtf8(newestLine, budget)) to true
+        val body = if (selected.isEmpty()) {
+            FormatUtils.truncateUtf8(entries.last().format(isKaguya), budget)
+        } else {
+            selected.asReversed().joinToString("\n") { it.first }
         }
-        val body = selected.asReversed().joinToString("\n") { it.first }
         return (CLIPBOARD_TRUNCATION_NOTICE + body) to true
     }
 }

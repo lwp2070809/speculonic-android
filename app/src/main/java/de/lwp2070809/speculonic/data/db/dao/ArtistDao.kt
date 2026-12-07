@@ -23,17 +23,7 @@ interface ArtistDao {
         (SELECT COUNT(*) FROM albums WHERE artistId = artists.id) AS albumCount
         FROM artists ORDER BY name ASC
     """)
-    suspend fun getArtists(): List<ArtistEntity>
-
-    @Query("""
-        SELECT id, name, coverArt, lastUpdated,
-        (SELECT COUNT(*) FROM albums WHERE artistId = artists.id) AS albumCount
-        FROM artists ORDER BY name ASC
-    """)
     fun getAllArtistsFlow(): Flow<List<ArtistEntity>>
-
-    @Query("SELECT COUNT(*) FROM artists")
-    suspend fun getArtistsCount(): Int
 
     @Query("SELECT EXISTS(SELECT 1 FROM artists LIMIT 1) OR EXISTS(SELECT 1 FROM albums LIMIT 1)")
     suspend fun hasLocalData(): Boolean

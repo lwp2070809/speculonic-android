@@ -67,9 +67,7 @@ fun LyricsView(
     isLoading: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    currentPosition: Long = 0L,
     currentPositionFlow: StateFlow<Long>? = null,
-    currentPositionProvider: (() -> Long)? = null,
     onClick: (() -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
@@ -82,19 +80,15 @@ fun LyricsView(
     }
 
     val flowPositionState = currentPositionFlow?.collectAsStateWithLifecycle()
-    val isStaticPosition = currentPositionFlow == null && currentPositionProvider == null
-    val positionKey = if (isStaticPosition) currentPosition else Unit
-    val currentLineIndex by remember(lyricsLines, currentPositionFlow, currentPositionProvider, positionKey) {
+    val currentLineIndex by remember(lyricsLines, currentPositionFlow) {
         derivedStateOf {
-            val pos = currentPositionProvider?.invoke() ?: (flowPositionState?.value ?: currentPosition)
+            val pos = flowPositionState?.value ?: 0L
             if (lyricsLines.isEmpty()) {
                 0
             } else {
                 var index = lyricsLines.binarySearch { it.timeMs.compareTo(pos) }
-                if (index < 0) {
-                    index = -index - 2
-                }
-                if (index < 0) 0 else index
+                if (index < 0) index = -index - 2
+                index.coerceAtLeast(0)
             }
         }
     }

@@ -56,15 +56,8 @@ class BluetoothLyricsManager(
         currentLyricsJob?.cancel()
         currentLyricsJob = serviceScope.launch {
             val metadata = mediaItem.mediaMetadata
-            val realTitle = metadata.extras?.getString("realTitle") ?: metadata.title?.toString()
-            val realArtist = metadata.extras?.getString("realArtist") ?: metadata.artist?.toString()
-
-            val result = withTimeoutOrNull(6000L) {
-                repo.getLyricsData(
-                    mediaItem.mediaId,
-                    realArtist ?: "",
-                    realTitle ?: ""
-                )
+            val result = withTimeoutOrNull(LYRICS_FETCH_TIMEOUT_MS) {
+                repo.getLyricsData(mediaItem.mediaId, metadata.realArtist, metadata.realTitle)
             }
 
             if (result == null) {
@@ -99,28 +92,15 @@ class BluetoothLyricsManager(
         bluetoothLyricsJob = serviceScope.launch(Dispatchers.Main.immediate) {
             // 通过 Player.Listener 事件与下句精确倒计时协同唤醒，消除暂停与无下句歌词时的固定频率空转
             val listener = object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    wakeSignal.trySend(Unit)
-                }
-
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                    wakeSignal.trySend(Unit)
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    wakeSignal.trySend(Unit)
-                }
-
-                override fun onPositionDiscontinuity(
-                    oldPosition: Player.PositionInfo,
-                    newPosition: Player.PositionInfo,
-                    reason: Int
-                ) {
-                    wakeSignal.trySend(Unit)
-                }
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    wakeSignal.trySend(Unit)
+                override fun onEvents(player: Player, events: Player.Events) {
+                    val woke = events.containsAny(
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION
+                    )
+                    if (woke) wakeSignal.trySend(Unit)
                 }
             }
             sessionPlayer.addListener(listener)
@@ -204,12 +184,8 @@ class BluetoothLyricsManager(
         val player = session.player
         val currentItem = player.currentMediaItem ?: return
         val originalMetadata = currentItem.mediaMetadata
-
-        val realTitle = originalMetadata.extras?.getString("realTitle") ?: originalMetadata.title?.toString() ?: ""
-        val realArtist = originalMetadata.extras?.getString("realArtist") ?: originalMetadata.artist?.toString() ?: ""
-
         serviceScope.launch(Dispatchers.Main.immediate) {
-            dispatchLyricsUpdate(player, lyricLine, realTitle, realArtist)
+            dispatchLyricsUpdate(player, lyricLine, originalMetadata.realTitle, originalMetadata.realArtist)
         }
     }
 
@@ -229,5 +205,6 @@ class BluetoothLyricsManager(
 
     private companion object {
         const val MIN_LYRICS_WAKE_DELAY_MS = 16L
+        const val LYRICS_FETCH_TIMEOUT_MS = 6000L
     }
 }

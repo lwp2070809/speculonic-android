@@ -5,9 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import de.lwp2070809.speculonic.data.dataStore
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 
 class BluetoothCarPrefsImpl(private val context: Context) : BluetoothCarPrefs {
 
@@ -18,54 +16,26 @@ class BluetoothCarPrefsImpl(private val context: Context) : BluetoothCarPrefs {
         private val BLUETOOTH_CAR_DEVICE_NAMES = stringSetPreferencesKey("bluetooth_car_device_names")
     }
 
-    override val carBluetoothEnabled: Flow<Boolean> =
-        context.dataStore.data.map { it[CAR_BLUETOOTH_ENABLED] ?: false }.distinctUntilChanged()
-    override val bluetoothLyricsEnabled: Flow<Boolean> =
-        context.dataStore.data.map { it[BLUETOOTH_LYRICS_ENABLED] ?: false }.distinctUntilChanged()
-    override val bluetoothLyricsHideProgressBar: Flow<Boolean> =
-        context.dataStore.data.map { it[BLUETOOTH_LYRICS_HIDE_PROGRESS_BAR] ?: false }.distinctUntilChanged()
-    override val bluetoothCarDeviceNames: Flow<Set<String>> =
-        context.dataStore.data.map { it[BLUETOOTH_CAR_DEVICE_NAMES] ?: emptySet() }.distinctUntilChanged()
+    private val store get() = context.dataStore
 
-    override suspend fun saveCarBluetoothEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[CAR_BLUETOOTH_ENABLED] = enabled
-        }
-    }
+    override val carBluetoothEnabled: Flow<Boolean> = store.observe(CAR_BLUETOOTH_ENABLED, false)
+    override val bluetoothLyricsEnabled: Flow<Boolean> = store.observe(BLUETOOTH_LYRICS_ENABLED, false)
+    override val bluetoothLyricsHideProgressBar: Flow<Boolean> = store.observe(BLUETOOTH_LYRICS_HIDE_PROGRESS_BAR, false)
+    override val bluetoothCarDeviceNames: Flow<Set<String>> = store.observe(BLUETOOTH_CAR_DEVICE_NAMES, emptySet())
 
-    override suspend fun saveBluetoothLyricsEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[BLUETOOTH_LYRICS_ENABLED] = enabled
-        }
-    }
+    override suspend fun saveCarBluetoothEnabled(enabled: Boolean) = store.set(CAR_BLUETOOTH_ENABLED, enabled)
+    override suspend fun saveBluetoothLyricsEnabled(enabled: Boolean) = store.set(BLUETOOTH_LYRICS_ENABLED, enabled)
+    override suspend fun saveBluetoothLyricsHideProgressBar(enabled: Boolean) =
+        store.set(BLUETOOTH_LYRICS_HIDE_PROGRESS_BAR, enabled)
 
-    override suspend fun saveBluetoothLyricsHideProgressBar(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[BLUETOOTH_LYRICS_HIDE_PROGRESS_BAR] = enabled
-        }
-    }
+    override suspend fun addBluetoothCarDeviceName(name: String) = updateDeviceNames { it + name }
+    override suspend fun removeBluetoothCarDeviceName(name: String) = updateDeviceNames { it - name }
 
-    override suspend fun saveBluetoothCarDeviceNames(names: Set<String>) {
-        context.dataStore.edit { preferences ->
-            preferences[BLUETOOTH_CAR_DEVICE_NAMES] = names
-        }
-    }
-
-    override suspend fun addBluetoothCarDeviceName(name: String) {
-        context.dataStore.edit { preferences ->
-            val currentNames = preferences[BLUETOOTH_CAR_DEVICE_NAMES] ?: emptySet()
-            if (!currentNames.contains(name)) {
-                preferences[BLUETOOTH_CAR_DEVICE_NAMES] = currentNames + name
-            }
-        }
-    }
-
-    override suspend fun removeBluetoothCarDeviceName(name: String) {
-        context.dataStore.edit { preferences ->
-            val currentNames = preferences[BLUETOOTH_CAR_DEVICE_NAMES] ?: emptySet()
-            if (currentNames.contains(name)) {
-                preferences[BLUETOOTH_CAR_DEVICE_NAMES] = currentNames - name
-            }
+    private suspend fun updateDeviceNames(transform: (Set<String>) -> Set<String>) {
+        store.edit { prefs ->
+            val current = prefs[BLUETOOTH_CAR_DEVICE_NAMES] ?: emptySet()
+            val updated = transform(current)
+            if (updated != current) prefs[BLUETOOTH_CAR_DEVICE_NAMES] = updated
         }
     }
 }

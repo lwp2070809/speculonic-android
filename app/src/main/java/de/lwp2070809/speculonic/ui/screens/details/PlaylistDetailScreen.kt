@@ -1,64 +1,58 @@
 package de.lwp2070809.speculonic.ui.screens.details
 
-import de.lwp2070809.speculonic.R
-
 import android.widget.Toast
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.domain.repository.PlaylistRepository.PlaylistRemovalOutcome
 import de.lwp2070809.speculonic.network.model.Playlist
 import de.lwp2070809.speculonic.network.model.Song
-import de.lwp2070809.speculonic.ui.components.ActionButtonsRow
+import de.lwp2070809.speculonic.ui.components.BindTopBar
+import de.lwp2070809.speculonic.ui.components.EmptyStateView
 import de.lwp2070809.speculonic.ui.components.MediaDetailHeader
+import de.lwp2070809.speculonic.ui.components.SongCollectionActionBar
 import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.TopBarState
+import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
-import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
+import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import de.lwp2070809.speculonic.util.MediaFormatUtils
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
     viewModel: PlaylistDetailViewModel,
@@ -75,11 +69,13 @@ fun PlaylistDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val displayedSongs = uiState.songs
     val context = LocalContext.current
+    val songStrings = rememberSongListItemStrings()
     val removeSuccessMsg = stringResource(R.string.remove_from_playlist_success)
     val removeConflictMsg = stringResource(R.string.remove_from_playlist_conflict)
     val removeErrorMsg = stringResource(R.string.remove_from_playlist_error)
     val playlistNotFoundMsg = stringResource(R.string.playlist_not_found)
     var removal by remember { mutableStateOf<PlaylistRemovalSelection?>(null) }
+
     removal?.let { selection ->
         PlaylistRemovalDialog(
             songTitle = selection.songs[selection.index].title,
@@ -100,37 +96,15 @@ fun PlaylistDetailScreen(
             }
         )
     }
-    val activeDownloads = uiState.activeDownloads
-    val downloadedIds = uiState.downloadedIds
-    val isAnyDownloading = remember(activeDownloads, uiState.songs) {
-        uiState.songs.any { activeDownloads.contains(it.id) }
-    }
-
-    
-    val isAllDownloaded = remember(downloadedIds, uiState.songs) {
-        uiState.songs.isNotEmpty() && uiState.songs.all { it.isFullyCached }
-    }
 
     val transcodeIncompatible = uiState.transcodeIncompatible
-
     val playableIndices = remember(uiState.songs, transcodeIncompatible, isStreamingAllowed) {
         uiState.songs.indices.filter { index ->
-            de.lwp2070809.speculonic.util.MediaFormatUtils.isSongPlayable(
-                song = uiState.songs[index],
-                transcodeIncompatible = transcodeIncompatible,
-                isStreamingAllowed = isStreamingAllowed
-            )
+            MediaFormatUtils.isSongPlayable(uiState.songs[index], transcodeIncompatible, isStreamingAllowed)
         }
     }
-    val playableSongs = remember(uiState.songs, playableIndices) {
-        playableIndices.map(uiState.songs::get)
-    }
+    val playableSongs = remember(uiState.songs, playableIndices) { playableIndices.map(uiState.songs::get) }
 
-    val isPlayActionsEnabled = remember(playableSongs, downloadedIds, isStreamingAllowed) {
-        playableSongs.isNotEmpty() && (isStreamingAllowed || playableSongs.any { it.isFullyCached })
-    }
-
-    val screenToken = remember { java.util.UUID.randomUUID().toString() }
     var isNavigatingBack by remember { mutableStateOf(false) }
     val safeBackClick: () -> Unit = remember(onBackClick) {
         {
@@ -141,14 +115,12 @@ fun PlaylistDetailScreen(
         }
     }
 
-    LaunchedEffect(uiState.playlist) {
-        topBarState.update(
-            title = uiState.playlist?.name ?: "",
-            showBack = true,
-            onBackClickOverride = safeBackClick,
-            token = screenToken
-        )
-    }
+    BindTopBar(
+        topBarState = topBarState,
+        title = uiState.playlist?.name.orEmpty(),
+        onBackClickOverride = safeBackClick,
+        showSearch = true
+    )
 
     LaunchedEffect(uiState.isDeleted, uiState.shouldAutoExit) {
         if (uiState.isDeleted && uiState.shouldAutoExit) {
@@ -157,174 +129,109 @@ fun PlaylistDetailScreen(
         }
     }
 
-    LaunchedEffect(uiState.error) {
-        val error = uiState.error
-        if (error != null && uiState.playlist != null && !uiState.isDeleted) {
-            Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
-            viewModel.clearError()
-        }
+    val terminalStatusState: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = when {
+        uiState.isDeleted -> ({
+            EmptyStateView(
+                message = stringResource(R.string.playlist_not_found),
+                icon = rememberVectorPainter(Icons.Default.Info),
+                messageStyle = MaterialTheme.typography.bodyLarge
+            ) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(onClick = safeBackClick) { Text(stringResource(R.string.back_to_playlists)) }
+            }
+        })
+        uiState.error != null && uiState.playlist == null -> ({
+            EmptyStateView(
+                message = uiState.error.orEmpty(),
+                messageStyle = MaterialTheme.typography.bodyLarge,
+                messageColor = MaterialTheme.colorScheme.error
+            ) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(onClick = safeBackClick) { Text(stringResource(R.string.back_to_playlists)) }
+            }
+        })
+        else -> null
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            topBarState.clear(screenToken)
-        }
-    }
-
-    PullToRefreshBox(
+    DetailScreenScaffold(
+        isLoading = uiState.isLoading,
         isRefreshing = uiState.isRefreshing,
-        onRefresh = {
-            if (isEffectivelyOnline) viewModel.loadPlaylistDetails(forceRefresh = true, isManualRefresh = true)
-            else context.showOfflineRefreshToast()
-        },
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        hasContent = uiState.playlist != null,
+        error = uiState.error,
+        isEffectivelyOnline = isEffectivelyOnline,
+        onRefresh = { viewModel.loadPlaylistDetails(forceRefresh = true, isManualRefresh = true) },
+        onClearError = viewModel::clearError,
+        showErrorToast = uiState.playlist != null && !uiState.isDeleted,
+        customState = terminalStatusState
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (uiState.isLoading && uiState.playlist == null) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            } else if (uiState.isDeleted) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.playlist_not_found),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Button(onClick = safeBackClick) {
-                        Text(text = stringResource(R.string.back_to_playlists))
-                    }
-                }
-            } else if (uiState.error != null && uiState.playlist == null) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = uiState.error!!,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center
-                    )
-                    Button(onClick = safeBackClick) {
-                        Text(text = stringResource(R.string.back_to_playlists))
-                    }
-                }
-            } else if (uiState.playlist != null) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                    contentPadding = PaddingValues(bottom = 16.dp + LocalMiniPlayerBottomInset.current)
-                ) {
-                    item(key = "playlist_header", contentType = "header") {
-                        PlaylistHeader(
-                            playlist = uiState.playlist,
-                            songCountOverride = uiState.songs.size,
-                            onTogglePinned = { viewModel.togglePinned() }
-                        )
-                    }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(bottom = 16.dp + LocalMiniPlayerBottomInset.current)
+        ) {
+            item(key = "playlist_header", contentType = "header") {
+                PlaylistHeader(
+                    playlist = uiState.playlist,
+                    songCountOverride = uiState.songs.size,
+                    onTogglePinned = { viewModel.togglePinned() }
+                )
+            }
 
-                    if (uiState.songs.isNotEmpty()) {
-                        item(key = "action_row", contentType = "action_row") {
-                            ActionButtonsRow(
-                                onPlayAll = {
-                                    val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
-                                    if (mediaItems.isNotEmpty()) {
-                                        playbackController.play(mediaItems, 0, shuffle = false, queueTitle = uiState.playlist?.name)
-                                    }
-                                },
-                                onShuffle = {
-                                    val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
-                                    if (mediaItems.isNotEmpty()) {
-                                        playbackController.play(
-                                            mediaItems,
-                                            mediaItems.indices.random(),
-                                            shuffle = true,
-                                            queueTitle = uiState.playlist?.name
-                                        )
-                                    }
-                                },
-                                onDownloadAll = {
-                                    uiState.songs.forEach { song ->
-                                        val isDownloaded = song.isFullyCached
-                                        if (!isDownloaded) {
-                                            downloadController.downloadSong(song)
-                                        }
-                                    }
-                                },
-                                isStreamingAllowed = isStreamingAllowed,
-                                isDownloading = isAnyDownloading,
-                                isDownloadEnabled = !isAllDownloaded,
-                                isPlayAllEnabled = isPlayActionsEnabled,
-                                isShuffleEnabled = isPlayActionsEnabled
-                            )
+            if (uiState.songs.isNotEmpty()) {
+                item(key = "action_row", contentType = "action_row") {
+                    SongCollectionActionBar(
+                        songs = uiState.songs,
+                        playableSongs = playableSongs,
+                        queueTitle = uiState.playlist?.name,
+                        isStreamingAllowed = isStreamingAllowed,
+                        activeDownloads = uiState.activeDownloads,
+                        downloadedIds = uiState.downloadedIds,
+                        onDownloadAll = {
+                            uiState.songs.filterNot { it.isFullyCached }.forEach(downloadController::downloadSong)
                         }
-                    }
-
-                    if (uiState.songs.isEmpty()) {
-                        item(key = "empty_content", contentType = "empty_content") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.no_content_available),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    itemsIndexed(
-                        items = displayedSongs,
-                        key = { index, song -> "${song.id}_$index" },
-                        contentType = { _, _ -> "song_item" }
-                    ) { index, song ->
-                        SongListItem(
-                            song = song,
-                            isCurrent = song.id == currentSongId,
-                            isEffectivelyOnline = isEffectivelyOnline,
-                            isStreamingAllowed = isStreamingAllowed,
-                            transcodeIncompatible = transcodeIncompatible,
-                            onClick = {
-                                val playIndex = playableIndices.binarySearch(index)
-                                if (playIndex >= 0) {
-                                    val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
-                                    playbackController.play(mediaItems, playIndex, queueTitle = uiState.playlist?.name)
-                                }
-                            },
-                            onStarClick = { star ->
-                                viewModel.toggleStarSong(song.id, star)
-                            },
-                            onDownloadClick = {
-                                downloadController.downloadSong(song)
-                            },
-                            onRemoveDownloadClick = {
-                                downloadController.removeDownload(song.id)
-                            },
-                            onRemoveFromPlaylistClick = {
-                                removal = PlaylistRemovalSelection(displayedSongs, index)
-                            },
-                            isRemoveFromPlaylistEnabled = isEffectivelyOnline && !uiState.isModifying
+                    )
+                }
+            } else {
+                item(key = "empty_content", contentType = "empty_content") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.no_content_available),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+            }
+
+            itemsIndexed(
+                items = displayedSongs,
+                key = { index, song -> "${song.id}_$index" },
+                contentType = { _, _ -> "song_item" }
+            ) { index, song ->
+                SongListItem(
+                    song = song,
+                    isCurrent = song.id == currentSongId,
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    isStreamingAllowed = isStreamingAllowed,
+                    transcodeIncompatible = transcodeIncompatible,
+                    strings = songStrings,
+                    onClick = {
+                        val playIndex = playableIndices.binarySearch(index)
+                        if (playIndex >= 0) {
+                            val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
+                            playbackController.play(mediaItems, playIndex, queueTitle = uiState.playlist?.name)
+                        }
+                    },
+                    onStarClick = { viewModel.toggleStarSong(song.id, it) },
+                    onDownloadClick = { downloadController.downloadSong(song) },
+                    onRemoveDownloadClick = { downloadController.removeDownload(song.id) },
+                    onRemoveFromPlaylistClick = { removal = PlaylistRemovalSelection(displayedSongs, index) },
+                    isRemoveFromPlaylistEnabled = isEffectivelyOnline && !uiState.isModifying
+                )
             }
         }
     }
@@ -361,26 +268,21 @@ fun PlaylistHeader(
     } else {
         playlist?.songCount ?: 0
     }
+    val pinned = playlist?.pinned == true
     MediaDetailHeader(
         coverArtId = playlist?.coverArt,
-        title = playlist?.name ?: "",
-        subtitle = playlist?.owner ?: "",
+        title = playlist?.name.orEmpty(),
+        subtitle = playlist?.owner.orEmpty(),
         metaText = pluralStringResource(R.plurals.songs_count, songCount, songCount),
         trailingContent = {
             IconButton(onClick = onTogglePinned) {
-                if (playlist?.pinned == true) {
-                    Icon(
-                        androidx.compose.ui.res.painterResource(id = R.drawable.ic_symbol_push_pin_filled),
-                        contentDescription = stringResource(R.string.content_description_unpin_playlist),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Icon(
-                        androidx.compose.ui.res.painterResource(id = R.drawable.ic_symbol_push_pin),
-                        contentDescription = stringResource(R.string.content_description_pin_playlist),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Icon(
+                    painter = painterResource(if (pinned) R.drawable.ic_symbol_push_pin_filled else R.drawable.ic_symbol_push_pin),
+                    contentDescription = stringResource(
+                        if (pinned) R.string.content_description_unpin_playlist else R.string.content_description_pin_playlist
+                    ),
+                    tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     )

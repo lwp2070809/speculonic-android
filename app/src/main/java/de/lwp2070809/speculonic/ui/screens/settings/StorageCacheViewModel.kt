@@ -16,20 +16,21 @@ import de.lwp2070809.speculonic.data.PreferencesManager
 import de.lwp2070809.speculonic.data.db.AppDatabase
 import de.lwp2070809.speculonic.domain.model.InconsistentItem
 import de.lwp2070809.speculonic.domain.repository.SafetyGuardException
+import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.domain.usecase.ResolveInconsistencyUseCase
-import de.lwp2070809.speculonic.domain.usecase.SyncAllDataUseCase
 import de.lwp2070809.speculonic.domain.usecase.VerifyCacheConsistencyUseCase
 import de.lwp2070809.speculonic.domain.usecase.VerifyCacheState
 import de.lwp2070809.speculonic.playback.PlaybackController
+import de.lwp2070809.speculonic.util.FormatUtils
 import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,15 +66,10 @@ data class StorageCacheUiState(
     val silentCacheEnabled: Boolean = true,
     val internalCacheSize: String = "0 B",
     val externalCacheSize: String = "0 B",
-    val internalCacheBytes: Long = 0L,
-    val externalCacheBytes: Long = 0L,
-    val freeSpaceBytes: Long = 0L,
     val totalSpaceBytes: Long = 0L,
-    val cachedSongsCount: Int = 0,
     val playbackCacheBytes: Long = 0L,
     val coverArtCacheBytes: Long = 0L,
     val songCacheBytes: Long = 0L,
-    val otherCacheBytes: Long = 0L,
     val playbackCacheSize: String = "0 B",
     val coverArtCacheSize: String = "0 B",
     val songCacheSize: String = "0 B",
@@ -101,7 +97,7 @@ class StorageCacheViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesManager: PreferencesManager,
     private val playbackController: PlaybackController,
-    private val syncAllDataUseCase: SyncAllDataUseCase,
+    private val repository: SubsonicRepository,
     private val verifyCacheConsistencyUseCase: VerifyCacheConsistencyUseCase,
     private val resolveInconsistencyUseCase: ResolveInconsistencyUseCase,
     private val database: AppDatabase,
@@ -118,21 +114,15 @@ class StorageCacheViewModel @Inject constructor(
     }
 
     private fun observeStoragePreferences() {
-        viewModelScope.launch {
-            combine(
-                preferencesManager.cacheLocation,
-                preferencesManager.maxCoverCacheSize,
-                preferencesManager.silentCacheEnabled
-            ) { loc, maxCover, silentCache ->
-                _uiState.update { current ->
-                    current.copy(
-                        cacheLocation = loc,
-                        maxCoverCacheSize = maxCover,
-                        silentCacheEnabled = silentCache
-                    )
-                }
-            }.collect()
-        }
+        combine(
+            preferencesManager.cacheLocation,
+            preferencesManager.maxCoverCacheSize,
+            preferencesManager.silentCacheEnabled
+        ) { loc, maxCover, silentCache ->
+            _uiState.update {
+                it.copy(cacheLocation = loc, maxCoverCacheSize = maxCover, silentCacheEnabled = silentCache)
+            }
+        }.launchIn(viewModelScope)
     }
 
     fun updateCacheLocation(location: String) {
@@ -166,65 +156,30 @@ class StorageCacheViewModel @Inject constructor(
         }
     }
 
-    fun cancelDisableSilentCache() {
-        _uiState.update { it.copy(showSilentCacheConfirm = false) }
-    }
+    fun cancelDisableSilentCache() = _uiState.update { it.copy(showSilentCacheConfirm = false) }
 
-    fun requestClearCache(target: CacheClearTarget = CacheClearTarget.ALL) {
+    fun requestClearCache(target: CacheClearTarget = CacheClearTarget.ALL) =
         _uiState.update { it.copy(pendingClearCacheTarget = target) }
-    }
 
-    fun cancelClearCache() {
-        _uiState.update { it.copy(pendingClearCacheTarget = null) }
-    }
+    fun cancelClearCache() = _uiState.update { it.copy(pendingClearCacheTarget = null) }
 
     fun confirmClearCache() {
         val target = _uiState.value.pendingClearCacheTarget ?: return
         _uiState.update { it.copy(pendingClearCacheTarget = null) }
-        when (target) {
-            CacheClearTarget.ALL -> clearCache()
-            CacheClearTarget.PLAYBACK -> clearPlaybackCache()
-            CacheClearTarget.COVER_ART -> clearCoverArtCache()
-            CacheClearTarget.SONGS -> clearSongDownloads()
-        }
-    }
-
-    private fun clearCache() {
-        _uiState.update { it.copy(pendingClearCacheTarget = null) }
         viewModelScope.launch {
-            cacheOperations.clearAllCache()
-                .onSuccess {
+            val result = when (target) {
+                CacheClearTarget.ALL -> cacheOperations.clearAllCache()
+                CacheClearTarget.PLAYBACK -> cacheOperations.clearPlaybackCache()
+                CacheClearTarget.COVER_ART -> cacheOperations.clearCoverArtCache()
+                CacheClearTarget.SONGS -> cacheOperations.clearSongDownloads()
+            }
+            result.onSuccess {
+                refreshCacheSize()
+                if (target == CacheClearTarget.ALL) {
                     LogManager.i("StorageCacheViewModel: Internal cache cleared.")
-                    refreshCacheSize()
                     scanLocalFiles(replaceExisting = true)
                 }
-                .onFailure { e ->
-                    showCacheOperationFailureToast(e)
-                }
-        }
-    }
-
-    private fun clearPlaybackCache() {
-        viewModelScope.launch {
-            cacheOperations.clearPlaybackCache()
-                .onSuccess { refreshCacheSize() }
-                .onFailure { e -> showCacheOperationFailureToast(e) }
-        }
-    }
-
-    private fun clearCoverArtCache() {
-        viewModelScope.launch {
-            cacheOperations.clearCoverArtCache()
-                .onSuccess { refreshCacheSize() }
-                .onFailure { e -> showCacheOperationFailureToast(e) }
-        }
-    }
-
-    private fun clearSongDownloads() {
-        viewModelScope.launch {
-            cacheOperations.clearSongDownloads()
-                .onSuccess { refreshCacheSize() }
-                .onFailure { e -> showCacheOperationFailureToast(e) }
+            }.onFailure(::showCacheOperationFailureToast)
         }
     }
 
@@ -233,18 +188,15 @@ class StorageCacheViewModel @Inject constructor(
         else _uiState.update { it.copy(showMobileSyncConfirm = true) }
     }
 
-    fun cancelMobileSync() {
-        _uiState.update { it.copy(showMobileSyncConfirm = false) }
-    }
+    fun cancelMobileSync() = _uiState.update { it.copy(showMobileSyncConfirm = false) }
 
     fun confirmSafetyGuard() {
         val confirmations = _uiState.value.safetyGuardConfirmations
         if (confirmations.isNotEmpty()) syncWithServer(confirmations)
     }
 
-    fun cancelSafetyGuard() {
+    fun cancelSafetyGuard() =
         _uiState.update { it.copy(safetyGuardMessage = null, safetyGuardConfirmations = emptySet()) }
-    }
 
     fun syncWithServer(
         confirmedGuards: Set<SafetyGuardException.Reason> = emptySet()
@@ -280,7 +232,7 @@ class StorageCacheViewModel @Inject constructor(
     ): Boolean {
         return try {
             withContext(Dispatchers.IO) {
-                syncAllDataUseCase(
+                repository.syncAllData(
                     forceRefresh = false,
                     ignoreLastModified = false,
                     confirmedGuards = confirmedGuards,
@@ -504,42 +456,28 @@ class StorageCacheViewModel @Inject constructor(
         viewModelScope.launch {
             val location = preferencesManager.cacheLocation.first()
             val breakdown = cacheOperations.calculateCacheSizes(location)
-            val (freeSpace, totalSpace, cachedSongs) = withContext(Dispatchers.IO) {
-                val free = try {
-                    context.cacheDir.freeSpace
-                } catch (e: SecurityException) {
-                    LogManager.w("StorageCacheViewModel: failed to read freeSpace (${e.message})")
-                    0L
-                }
-                val total = try {
+            val totalSpace = withContext(Dispatchers.IO) {
+                try {
                     context.cacheDir.totalSpace
                 } catch (e: SecurityException) {
                     LogManager.w("StorageCacheViewModel: failed to read totalSpace (${e.message})")
                     0L
                 }
-                val songsCount = database.musicDao().getCachedSongsCount()
-                Triple(free, total, songsCount)
             }
             val totalInternal = breakdown.playbackBytes + breakdown.coverArtBytes + breakdown.songBytes + breakdown.otherBytes
             _uiState.update { state ->
-                val isCoverOverQuota = breakdown.coverArtBytes > state.maxCoverCacheSize
                 state.copy(
-                    internalCacheSize = cacheOperations.formatFileSize(totalInternal),
-                    externalCacheSize = cacheOperations.formatFileSize(breakdown.externalBytes),
-                    internalCacheBytes = totalInternal,
-                    externalCacheBytes = breakdown.externalBytes,
-                    freeSpaceBytes = freeSpace,
+                    internalCacheSize = FormatUtils.formatSize(totalInternal, compact = true),
+                    externalCacheSize = FormatUtils.formatSize(breakdown.externalBytes, compact = true),
                     totalSpaceBytes = totalSpace,
-                    cachedSongsCount = cachedSongs,
-                    isCoverOverQuota = isCoverOverQuota,
+                    isCoverOverQuota = breakdown.coverArtBytes > state.maxCoverCacheSize,
                     playbackCacheBytes = breakdown.playbackBytes,
                     coverArtCacheBytes = breakdown.coverArtBytes,
                     songCacheBytes = breakdown.songBytes,
-                    otherCacheBytes = breakdown.otherBytes,
-                    playbackCacheSize = cacheOperations.formatFileSize(breakdown.playbackBytes),
-                    coverArtCacheSize = cacheOperations.formatFileSize(breakdown.coverArtBytes),
-                    songCacheSize = cacheOperations.formatFileSize(breakdown.songBytes),
-                    otherCacheSize = cacheOperations.formatFileSize(breakdown.otherBytes)
+                    playbackCacheSize = FormatUtils.formatSize(breakdown.playbackBytes, compact = true),
+                    coverArtCacheSize = FormatUtils.formatSize(breakdown.coverArtBytes, compact = true),
+                    songCacheSize = FormatUtils.formatSize(breakdown.songBytes, compact = true),
+                    otherCacheSize = FormatUtils.formatSize(breakdown.otherBytes, compact = true)
                 )
             }
         }

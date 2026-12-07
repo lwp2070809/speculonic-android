@@ -1,17 +1,21 @@
 package de.lwp2070809.speculonic.ui.screens.player.components
 
+import android.net.Uri
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,9 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,9 +46,31 @@ import kotlinx.coroutines.delay
 private const val BLUR_BACKGROUND_DEBOUNCE_MS = 150L
 
 @Composable
+fun SquareArtworkCard(
+    artworkId: String?,
+    artworkUri: Uri?,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier = modifier
+            .layout { measurable, constraints ->
+                val side = minOf(constraints.maxWidth, constraints.maxHeight)
+                val placeable = measurable.measure(Constraints.fixed(side, side))
+                layout(side, side) { placeable.placeRelative(0, 0) }
+            }
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        ArtworkView(artworkId = artworkId, artworkUri = artworkUri)
+    }
+}
+
+@Composable
 fun ArtworkView(
     artworkId: String?,
-    artworkUri: android.net.Uri?,
+    artworkUri: Uri?,
     coverRequester: CoverArtRequester = LocalCoverArtRequester.current
 ) {
     if (artworkUri != null || artworkId != null) {
@@ -73,7 +103,7 @@ fun ArtworkView(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_symbol_music_note),
+                painter = painterResource(R.drawable.ic_symbol_music_note),
                 contentDescription = null,
                 modifier = Modifier.size(120.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
@@ -85,7 +115,7 @@ fun ArtworkView(
 @Composable
 fun PlayerBlurBackground(
     artworkId: String?,
-    artworkUri: android.net.Uri?,
+    artworkUri: Uri?,
     playerBackgroundMode: PlayerBackgroundMode,
     modifier: Modifier = Modifier
 ) {
@@ -133,77 +163,63 @@ fun PlayerBlurBackground(
     )
 }
 
+private data class ArtworkSlot(
+    val model: Any? = null,
+    val ready: Boolean = false,
+    val failed: Boolean = false,
+    val attempt: Int = 0
+)
+
 private data class ArtworkCrossfadeState(
-    val slot0Model: Any? = null,
-    val slot1Model: Any? = null,
-    val slot0Ready: Boolean = false,
-    val slot1Ready: Boolean = false,
-    val slot0Failed: Boolean = false,
-    val slot1Failed: Boolean = false,
-    val slot0Attempt: Int = 0,
-    val slot1Attempt: Int = 0,
+    val slots: List<ArtworkSlot> = listOf(ArtworkSlot(), ArtworkSlot()),
     val displayedSlot: Int = 0,
     val targetSlot: Int = 0,
     val hasDisplayedInitialArtwork: Boolean = false
 ) {
     val isReadyToDisplay: Boolean
-        get() = targetSlot != -1 && ((displayedSlot == 0 && slot0Ready) || (displayedSlot == 1 && slot1Ready))
+        get() = targetSlot != -1 && slots[displayedSlot].ready
+
+    private fun updateSlot(index: Int, transform: (ArtworkSlot) -> ArtworkSlot): List<ArtworkSlot> =
+        slots.mapIndexed { i, slot -> if (i == index) transform(slot) else slot }
 
     fun onRequestChanged(requestModel: Any?): ArtworkCrossfadeState {
-        if (requestModel == null) {
-            return copy(targetSlot = -1)
-        }
-        return when {
-            slot0Model == requestModel -> copy(
-                targetSlot = 0,
-                displayedSlot = if (slot0Ready) 0 else displayedSlot,
-                slot0Failed = if (slot0Failed) false else slot0Failed,
-                slot0Attempt = if (slot0Failed) slot0Attempt + 1 else slot0Attempt
-            )
-            slot1Model == requestModel -> copy(
-                targetSlot = 1,
-                displayedSlot = if (slot1Ready) 1 else displayedSlot,
-                slot1Failed = if (slot1Failed) false else slot1Failed,
-                slot1Attempt = if (slot1Failed) slot1Attempt + 1 else slot1Attempt
-            )
-            displayedSlot == 0 && slot0Model != null -> copy(
-                slot1Model = requestModel,
-                slot1Ready = false,
-                slot1Failed = false,
-                targetSlot = 1
-            )
-            else -> copy(
-                slot0Model = requestModel,
-                slot0Ready = false,
-                slot0Failed = false,
-                targetSlot = 0
+        if (requestModel == null) return copy(targetSlot = -1)
+        val matchedIndex = slots.indexOfFirst { it.model == requestModel }
+        if (matchedIndex != -1) {
+            val matched = slots[matchedIndex]
+            return copy(
+                targetSlot = matchedIndex,
+                displayedSlot = if (matched.ready) matchedIndex else displayedSlot,
+                slots = if (matched.failed) {
+                    updateSlot(matchedIndex) { it.copy(failed = false, attempt = it.attempt + 1) }
+                } else {
+                    slots
+                }
             )
         }
+        val nextSlot = if (displayedSlot == 0 && slots[0].model != null) 1 else 0
+        return copy(
+            targetSlot = nextSlot,
+            slots = updateSlot(nextSlot) { it.copy(model = requestModel, ready = false, failed = false) }
+        )
     }
 
     fun onSlotResult(slotIndex: Int, model: Any?, success: Boolean): ArtworkCrossfadeState {
-        val currentSlotModel = if (slotIndex == 0) slot0Model else slot1Model
-        if (currentSlotModel != model) return this
-        val nextDisplayed = if (targetSlot == slotIndex) slotIndex else displayedSlot
-        return if (slotIndex == 0) {
-            copy(slot0Ready = success, slot0Failed = !success, displayedSlot = nextDisplayed)
-        } else {
-            copy(slot1Ready = success, slot1Failed = !success, displayedSlot = nextDisplayed)
-        }
+        if (slots[slotIndex].model != model) return this
+        return copy(
+            slots = updateSlot(slotIndex) { it.copy(ready = success, failed = !success) },
+            displayedSlot = if (targetSlot == slotIndex) slotIndex else displayedSlot
+        )
     }
 
     fun onInitialArtworkCommitted(): ArtworkCrossfadeState =
-        if (!hasDisplayedInitialArtwork && isReadyToDisplay) {
-            copy(hasDisplayedInitialArtwork = true)
-        } else {
-            this
-        }
+        if (!hasDisplayedInitialArtwork && isReadyToDisplay) copy(hasDisplayedInitialArtwork = true) else this
 }
 
 /**
  * 共享双槽位封面交叉淡入淡出组件（收敛 P1-09 与 P3-02）：
  * 先将候选槽位的就绪状态置 false 再换模型，完全依托 displayedSlot 与 animateFloatAsState 驱动淡入淡出，
- * 并通过 slotXAttempt 在失败后切回同一模型时强制触发重载、首帧就绪时跳过淡入延迟。
+ * 并通过 attempt 在失败后切回同一模型时强制触发重载、首帧就绪时跳过淡入延迟。
  */
 @Composable
 private fun DualSlotCrossfadeImage(
@@ -217,50 +233,33 @@ private fun DualSlotCrossfadeImage(
 ) {
     var state by remember { mutableStateOf(ArtworkCrossfadeState()) }
 
-    LaunchedEffect(requestModel) {
-        state = state.onRequestChanged(requestModel)
-    }
-
+    LaunchedEffect(requestModel) { state = state.onRequestChanged(requestModel) }
     LaunchedEffect(state.isReadyToDisplay) {
-        if (state.isReadyToDisplay) {
-            state = state.onInitialArtworkCommitted()
-        }
+        if (state.isReadyToDisplay) state = state.onInitialArtworkCommitted()
     }
 
-    val shouldAnimate = animateTransitions && state.hasDisplayedInitialArtwork
-    val animSpec = if (shouldAnimate) {
+    val animSpec = if (animateTransitions && state.hasDisplayedInitialArtwork) {
         tween<Float>(durationMillis = durationMillis, easing = EaseInOut)
     } else {
         snap()
     }
-    val alpha0 = animateFloatAsState(
-        targetValue = if (state.targetSlot != -1 && state.displayedSlot == 0 && state.slot0Ready) maxAlpha else 0f,
-        animationSpec = animSpec,
-        label = "crossfadeAlpha0"
-    )
-    val alpha1 = animateFloatAsState(
-        targetValue = if (state.targetSlot != -1 && state.displayedSlot == 1 && state.slot1Ready) maxAlpha else 0f,
-        animationSpec = animSpec,
-        label = "crossfadeAlpha1"
-    )
 
     Box(modifier = modifier) {
-        ArtworkSlotImage(
-            model = state.slot0Model,
-            attempt = state.slot0Attempt,
-            alpha = alpha0,
-            contentScale = contentScale,
-            modifier = imageModifier,
-            onResult = { model, success -> state = state.onSlotResult(0, model, success) }
-        )
-        ArtworkSlotImage(
-            model = state.slot1Model,
-            attempt = state.slot1Attempt,
-            alpha = alpha1,
-            contentScale = contentScale,
-            modifier = imageModifier,
-            onResult = { model, success -> state = state.onSlotResult(1, model, success) }
-        )
+        state.slots.forEachIndexed { index, slot ->
+            val alpha = animateFloatAsState(
+                targetValue = if (state.targetSlot != -1 && state.displayedSlot == index && slot.ready) maxAlpha else 0f,
+                animationSpec = animSpec,
+                label = "crossfadeAlpha$index"
+            )
+            ArtworkSlotImage(
+                model = slot.model,
+                attempt = slot.attempt,
+                alpha = alpha,
+                contentScale = contentScale,
+                modifier = imageModifier,
+                onResult = { model, success -> state = state.onSlotResult(index, model, success) }
+            )
+        }
     }
 }
 
@@ -268,7 +267,7 @@ private fun DualSlotCrossfadeImage(
 private fun ArtworkSlotImage(
     model: Any?,
     attempt: Int,
-    alpha: androidx.compose.runtime.State<Float>,
+    alpha: State<Float>,
     contentScale: ContentScale,
     modifier: Modifier,
     onResult: (model: Any, success: Boolean) -> Unit

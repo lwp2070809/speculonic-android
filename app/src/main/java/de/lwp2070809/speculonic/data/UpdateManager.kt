@@ -3,7 +3,9 @@ package de.lwp2070809.speculonic.data
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
+import dagger.hilt.android.qualifiers.ApplicationContext
 import de.lwp2070809.speculonic.BuildConfig
+import de.lwp2070809.speculonic.di.GithubHttpClient
 import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -13,11 +15,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class UpdateManager(
-    private val context: Context,
+@Singleton
+class UpdateManager @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val preferencesManager: PreferencesManager,
-    private val httpClient: OkHttpClient
+    @GithubHttpClient private val httpClient: OkHttpClient
 ) {
     suspend fun checkForUpdates(manual: Boolean = false): UpdateResult = withContext(Dispatchers.IO) {
         if (!BuildConfig.UPDATE_CHECK_ENABLED || BuildConfig.GITHUB_REPO.isBlank()) {

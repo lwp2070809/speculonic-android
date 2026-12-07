@@ -1,39 +1,43 @@
 package de.lwp2070809.speculonic.ui.screens.discover
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.data.PreferencesManager
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
-import de.lwp2070809.speculonic.domain.usecase.SyncAllDataUseCase
 import de.lwp2070809.speculonic.network.model.Album
+import de.lwp2070809.speculonic.network.model.Playlist
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.util.LogManager
+import de.lwp2070809.speculonic.util.MediaFormatUtils
 import de.lwp2070809.speculonic.util.toMediaItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import javax.inject.Inject
 
 data class DiscoverUiState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isInitialLoadComplete: Boolean = false,
-    val pinnedPlaylists: List<de.lwp2070809.speculonic.network.model.Playlist> = emptyList(),
+    val pinnedPlaylists: List<Playlist> = emptyList(),
     val favoriteSongs: List<Song> = emptyList(),
     val favoriteAlbums: List<Album> = emptyList(),
     val allFavoriteAlbums: List<Album> = emptyList(),
@@ -42,12 +46,12 @@ data class DiscoverUiState(
     val mostPlayed: List<Album> = emptyList(),
     val transcodeIncompatible: Boolean = false,
     val errorMessage: String? = null,
-    @androidx.annotation.StringRes val errorResId: Int? = null
+    @StringRes val errorResId: Int? = null
 )
 
 private data class DiscoverDataPackage(
     val starredSongs: List<Song>,
-    val pinnedPlaylists: List<de.lwp2070809.speculonic.network.model.Playlist>,
+    val pinnedPlaylists: List<Playlist>,
     val starredAlbums: List<Album>,
     val newest: List<Album>,
     val frequent: List<Album>,
@@ -58,9 +62,8 @@ private data class DiscoverDataPackage(
 class DiscoverViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: SubsonicRepository,
-    private val syncAllDataUseCase: SyncAllDataUseCase,
-    private val playbackController: de.lwp2070809.speculonic.playback.PlaybackController,
-    private val preferencesManager: de.lwp2070809.speculonic.data.PreferencesManager
+    private val playbackController: PlaybackController,
+    private val preferencesManager: PreferencesManager
 ) : ViewModel() {
 
     private var loadDataJob: Job? = null
@@ -174,7 +177,7 @@ class DiscoverViewModel @Inject constructor(
             if (!hasData) {
                 _uiState.update { it.copy(isLoading = true) }
                 try {
-                    syncAllDataUseCase()
+                    repository.syncAllData()
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     LogManager.e("DiscoverViewModel: initial sync failed", e)
@@ -216,16 +219,10 @@ class DiscoverViewModel @Inject constructor(
                     state.copy(errorMessage = null, errorResId = null)
                 }
                 LogManager.i("DiscoverViewModel: Targeted refresh completed successfully.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("DiscoverViewModel: refreshData failed", e)
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                _uiState.update {
-                    it.copy(
-                        errorMessage = msg,
-                        errorResId = if (msg == null) de.lwp2070809.speculonic.R.string.refresh_failed else null
-                    )
-                }
+                handleRefreshError("refreshData", e)
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
             }
@@ -237,23 +234,21 @@ class DiscoverViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null, errorResId = null) }
             try {
                 repository.refreshStarredData(forceRefresh = true)
-                _uiState.update { state ->
-                    state.copy(
-                        isLoading = false
-                    )
-                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("DiscoverViewModel: refreshFavoriteAlbums failed", e)
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = msg,
-                        errorResId = if (msg == null) de.lwp2070809.speculonic.R.string.refresh_failed else null
-                    )
-                }
+                handleRefreshError("refreshFavoriteAlbums", e)
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
             }
+        }
+    }
+
+    private fun handleRefreshError(tag: String, e: Exception) {
+        LogManager.e("DiscoverViewModel: $tag failed", e)
+        val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+        _uiState.update {
+            it.copy(errorMessage = msg, errorResId = if (msg == null) R.string.refresh_failed else null)
         }
     }
 
@@ -261,27 +256,19 @@ class DiscoverViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val transcodeIncompatible = preferencesManager.transcodeIncompatibleFormats.first()
-                val allFavoriteSongs = repository.getStarred()
-                val playableSongs = allFavoriteSongs.filter {
-                    de.lwp2070809.speculonic.util.MediaFormatUtils.isSongPlayable(
-                        song = it,
-                        transcodeIncompatible = transcodeIncompatible,
-                        isStreamingAllowed = isStreamingAllowed
-                    )
+                val playableSongs = repository.getStarred().filter {
+                    MediaFormatUtils.isSongPlayable(it, transcodeIncompatible, isStreamingAllowed)
                 }
                 val index = playableSongs.indexOfFirst { it.id == song.id }
                 if (index != -1) {
                     val mediaItems = playableSongs.map { it.toMediaItem(repository) }
                     if (mediaItems.isNotEmpty()) {
-                        playbackController.play(
-                            mediaItems,
-                            index,
-                            queueTitle = context.getString(de.lwp2070809.speculonic.R.string.favorite)
-                        )
+                        playbackController.play(mediaItems, index, queueTitle = context.getString(R.string.favorite))
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 LogManager.e("DiscoverViewModel: Play favorite song failed", e)
             }
         }
@@ -291,8 +278,9 @@ class DiscoverViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 repository.starSong(songId, star)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 LogManager.e("DiscoverViewModel: toggleStarSong failed", e)
             }
         }
@@ -301,16 +289,14 @@ class DiscoverViewModel @Inject constructor(
     private suspend fun runOptionalRefresh(label: String, block: suspend () -> Unit) {
         try {
             block()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             LogManager.w("DiscoverViewModel: Failed to refresh $label albums: ${e.message}")
         }
     }
 
-    fun clearError() {
-        _uiState.update { it.copy(errorMessage = null, errorResId = null) }
-    }
+    fun clearError() = _uiState.update { it.copy(errorMessage = null, errorResId = null) }
 
     private companion object {
         const val FAVORITE_PREVIEW_LIMIT = 10

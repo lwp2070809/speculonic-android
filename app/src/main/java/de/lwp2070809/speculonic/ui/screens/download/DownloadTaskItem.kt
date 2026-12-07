@@ -33,21 +33,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
-import de.lwp2070809.speculonic.util.LogManager
 import androidx.media3.exoplayer.offline.Download
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.data.DownloadTaskInfo
+import de.lwp2070809.speculonic.util.LogManager
 import org.json.JSONObject
 
 @OptIn(UnstableApi::class)
 @Composable
 fun DownloadTaskItem(
-    task: Download,
-    progress: Float,
-    state: Int,
+    info: DownloadTaskInfo,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onCancelClick: () -> Unit
 ) {
+    val task = info.task
+    val progress = info.progress.coerceAtLeast(0f)
+    val state = info.state
     val unknownSong = stringResource(R.string.unknown_song)
     val unknownArtist = stringResource(R.string.unknown_artist)
 
@@ -55,16 +57,13 @@ fun DownloadTaskItem(
         try {
             if (task.request.data.isNotEmpty()) {
                 val json = JSONObject(Util.fromUtf8Bytes(task.request.data))
-                Pair(
-                    json.optString("title", unknownSong),
-                    json.optString("artist", unknownArtist)
-                )
+                json.optString("title", unknownSong) to json.optString("artist", unknownArtist)
             } else {
-                Pair(unknownSong, unknownArtist)
+                unknownSong to unknownArtist
             }
         } catch (e: Exception) {
             LogManager.w("DownloadTaskItem: Failed to parse download metadata", e)
-            Pair(unknownSong, unknownArtist)
+            unknownSong to unknownArtist
         }
     }
 
@@ -104,29 +103,28 @@ fun DownloadTaskItem(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                val isSilent = isSilentDownload(task)
-                val isSilentBufferingOrQueuing = isSilent &&
+                val isSilentBufferingOrQueuing = info.isSilent &&
                     progress == 0f &&
                     (state == Download.STATE_DOWNLOADING || state == Download.STATE_QUEUED)
 
                 val statusLabel = if (isSilentBufferingOrQueuing) {
-                    if (state == Download.STATE_QUEUED) stringResource(R.string.silent_queued_status)
-                    else stringResource(R.string.silent_downloading_status)
+                    stringResource(
+                        if (state == Download.STATE_QUEUED) R.string.silent_queued_status
+                        else R.string.silent_downloading_status
+                    )
                 } else {
                     getDownloadStatusLabel(state)
                 }
 
+                val showPercentProgress = !isSilentBufferingOrQueuing &&
+                    (state == Download.STATE_DOWNLOADING || state == Download.STATE_STOPPED)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = statusLabel,
-                        fontSize = 11.sp,
-                        color = getDownloadStatusColor(state)
-                    )
-                    if (!isSilentBufferingOrQueuing && (state == Download.STATE_DOWNLOADING || state == Download.STATE_STOPPED)) {
+                    Text(text = statusLabel, fontSize = 11.sp, color = getDownloadStatusColor(state))
+                    if (showPercentProgress) {
                         Text(
                             text = "${progress.toInt()}%",
                             fontSize = 11.sp,
@@ -136,31 +134,31 @@ fun DownloadTaskItem(
                     }
                 }
 
-                if (isSilentBufferingOrQueuing) {
+                if (isSilentBufferingOrQueuing || showPercentProgress) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                } else if (state == Download.STATE_DOWNLOADING || state == Download.STATE_STOPPED) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { progress / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = if (state == Download.STATE_STOPPED) {
-                            MaterialTheme.colorScheme.outline
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    val barModifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                    val barColor = if (state == Download.STATE_STOPPED) {
+                        MaterialTheme.colorScheme.outline
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                    if (isSilentBufferingOrQueuing) {
+                        LinearProgressIndicator(
+                            modifier = barModifier,
+                            color = barColor,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            modifier = barModifier,
+                            color = barColor,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -225,18 +223,5 @@ fun getDownloadStatusColor(state: Int): Color {
         Download.STATE_FAILED -> MaterialTheme.colorScheme.error
         Download.STATE_STOPPED -> MaterialTheme.colorScheme.outline
         else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-}
-
-@OptIn(UnstableApi::class)
-fun isSilentDownload(download: Download): Boolean {
-    return try {
-        if (download.request.data.isNotEmpty()) {
-            val json = JSONObject(Util.fromUtf8Bytes(download.request.data))
-            json.optBoolean("isSilent", false)
-        } else false
-    } catch (e: Exception) {
-        LogManager.w("DownloadTaskItem: Failed to parse silent download flag", e)
-        false
     }
 }

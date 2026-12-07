@@ -11,8 +11,9 @@ import de.lwp2070809.speculonic.data.PreferencesManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -51,117 +52,95 @@ class PlaybackBluetoothViewModel @Inject constructor(
     }
 
     private fun observePlaybackPrefs() {
-        viewModelScope.launch {
-            combine(
-                preferencesManager.skipSilenceEnabled,
-                preferencesManager.duckOnTransientFocusLoss,
-                preferencesManager.pauseOnAudioFocusLoss,
-                preferencesManager.transcodeIncompatibleFormats,
-                preferencesManager.targetTranscodeFormat
-            ) { skip, duck, pause, transcode, targetFmt ->
-                _uiState.update { current ->
-                    current.copy(
-                        skipSilenceEnabled = skip,
-                        duckOnTransientFocusLoss = duck,
-                        pauseOnAudioFocusLoss = pause,
-                        transcodeIncompatibleFormats = transcode,
-                        targetTranscodeFormat = targetFmt
-                    )
-                }
-            }.collect()
-        }
-        viewModelScope.launch {
-            preferencesManager.pauseOnVolumeZero.collect { pauseZero ->
-                _uiState.update { current ->
-                    current.copy(pauseOnVolumeZero = pauseZero)
-                }
+        combine(
+            preferencesManager.skipSilenceEnabled,
+            preferencesManager.duckOnTransientFocusLoss,
+            preferencesManager.pauseOnAudioFocusLoss,
+            preferencesManager.transcodeIncompatibleFormats,
+            preferencesManager.targetTranscodeFormat
+        ) { skip, duck, pause, transcode, targetFmt ->
+            _uiState.update {
+                it.copy(
+                    skipSilenceEnabled = skip,
+                    duckOnTransientFocusLoss = duck,
+                    pauseOnAudioFocusLoss = pause,
+                    transcodeIncompatibleFormats = transcode,
+                    targetTranscodeFormat = targetFmt
+                )
             }
-        }
+        }.launchIn(viewModelScope)
+        preferencesManager.pauseOnVolumeZero
+            .onEach { pauseZero -> _uiState.update { it.copy(pauseOnVolumeZero = pauseZero) } }
+            .launchIn(viewModelScope)
     }
 
     private fun observeBluetoothPrefs() {
-        viewModelScope.launch {
-            combine(
-                preferencesManager.carBluetoothEnabled,
-                preferencesManager.syncPlaybackState,
-                preferencesManager.bluetoothLyricsEnabled,
-                preferencesManager.bluetoothLyricsHideProgressBar,
-                preferencesManager.bluetoothCarDeviceNames
-            ) { carEnabled, syncState, lyricsEnabled, hideProgress, deviceNames ->
-                _uiState.update { current ->
-                    current.copy(
-                        carBluetoothEnabled = carEnabled,
-                        syncPlaybackState = syncState,
-                        bluetoothLyricsEnabled = lyricsEnabled,
-                        bluetoothLyricsHideProgressBar = hideProgress,
-                        bluetoothCarDeviceNames = deviceNames
-                    )
-                }
-            }.collect()
-        }
+        combine(
+            preferencesManager.carBluetoothEnabled,
+            preferencesManager.syncPlaybackState,
+            preferencesManager.bluetoothLyricsEnabled,
+            preferencesManager.bluetoothLyricsHideProgressBar,
+            preferencesManager.bluetoothCarDeviceNames
+        ) { carEnabled, syncState, lyricsEnabled, hideProgress, deviceNames ->
+            _uiState.update {
+                it.copy(
+                    carBluetoothEnabled = carEnabled,
+                    syncPlaybackState = syncState,
+                    bluetoothLyricsEnabled = lyricsEnabled,
+                    bluetoothLyricsHideProgressBar = hideProgress,
+                    bluetoothCarDeviceNames = deviceNames
+                )
+            }
+        }.launchIn(viewModelScope)
     }
 
-    fun updatePauseOnVolumeZero(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.savePauseOnVolumeZero(enabled) }
+    private fun launchSave(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
     }
 
-    fun updateSkipSilenceEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveSkipSilenceEnabled(enabled) }
-    }
+    fun updatePauseOnVolumeZero(enabled: Boolean) = launchSave { preferencesManager.savePauseOnVolumeZero(enabled) }
 
-    fun updateDuckOnTransientFocusLoss(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveDuckOnTransientFocusLoss(enabled) }
-    }
+    fun updateSkipSilenceEnabled(enabled: Boolean) = launchSave { preferencesManager.saveSkipSilenceEnabled(enabled) }
 
-    fun updatePauseOnAudioFocusLoss(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.savePauseOnAudioFocusLoss(enabled) }
-    }
+    fun updateDuckOnTransientFocusLoss(enabled: Boolean) =
+        launchSave { preferencesManager.saveDuckOnTransientFocusLoss(enabled) }
 
-    fun updateTranscodeIncompatibleFormats(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveTranscodeIncompatibleFormats(enabled) }
-    }
+    fun updatePauseOnAudioFocusLoss(enabled: Boolean) =
+        launchSave { preferencesManager.savePauseOnAudioFocusLoss(enabled) }
 
-    fun updateTargetTranscodeFormat(format: String) {
-        viewModelScope.launch { preferencesManager.saveTargetTranscodeFormat(format) }
-    }
+    fun updateTranscodeIncompatibleFormats(enabled: Boolean) =
+        launchSave { preferencesManager.saveTranscodeIncompatibleFormats(enabled) }
+
+    fun updateTargetTranscodeFormat(format: String) = launchSave { preferencesManager.saveTargetTranscodeFormat(format) }
 
     fun updateCarBluetoothEnabled(enabled: Boolean) {
-        if (enabled) {
-            val hasPermission = context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
-                PackageManager.PERMISSION_GRANTED
-            if (!hasPermission) {
-                _uiState.update { it.copy(showBluetoothPermissionRequest = true) }
-                return
-            }
+        if (enabled && context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            _uiState.update { it.copy(showBluetoothPermissionRequest = true) }
+            return
         }
-        viewModelScope.launch { preferencesManager.saveCarBluetoothEnabled(enabled) }
+        launchSave { preferencesManager.saveCarBluetoothEnabled(enabled) }
     }
 
-    fun updateSyncPlaybackState(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveSyncPlaybackState(enabled) }
-    }
+    fun updateSyncPlaybackState(enabled: Boolean) = launchSave { preferencesManager.saveSyncPlaybackState(enabled) }
 
-    fun updateBluetoothLyricsEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveBluetoothLyricsEnabled(enabled) }
-    }
+    fun updateBluetoothLyricsEnabled(enabled: Boolean) =
+        launchSave { preferencesManager.saveBluetoothLyricsEnabled(enabled) }
 
-    fun updateBluetoothLyricsHideProgressBar(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveBluetoothLyricsHideProgressBar(enabled) }
-    }
+    fun updateBluetoothLyricsHideProgressBar(enabled: Boolean) =
+        launchSave { preferencesManager.saveBluetoothLyricsHideProgressBar(enabled) }
 
     fun addBluetoothCarDeviceName(name: String) {
-        if (name.isBlank()) return
-        viewModelScope.launch { preferencesManager.addBluetoothCarDeviceName(name) }
+        if (name.isNotBlank()) launchSave { preferencesManager.addBluetoothCarDeviceName(name) }
     }
 
-    fun removeBluetoothCarDeviceName(name: String) {
-        viewModelScope.launch { preferencesManager.removeBluetoothCarDeviceName(name) }
+    fun removeBluetoothCarDeviceName(name: String) = launchSave { preferencesManager.removeBluetoothCarDeviceName(name) }
+
+    fun consumeBluetoothPermissionRequest() {
+        _uiState.update { it.copy(showBluetoothPermissionRequest = false) }
     }
 
     fun onBluetoothPermissionResult(granted: Boolean) {
         _uiState.update { it.copy(showBluetoothPermissionRequest = false) }
-        if (granted) {
-            viewModelScope.launch { preferencesManager.saveCarBluetoothEnabled(true) }
-        }
+        if (granted) launchSave { preferencesManager.saveCarBluetoothEnabled(true) }
     }
 }

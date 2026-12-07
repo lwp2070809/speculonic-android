@@ -31,6 +31,11 @@ internal fun Cursor.requireCompleteSafResult() {
  */
 object SafDirectoryHelper {
 
+    fun hasReadWritePermission(context: Context, uriString: String): Boolean =
+        context.contentResolver.persistedUriPermissions.any {
+            it.uri.toString() == uriString && it.isReadPermission && it.isWritePermission
+        }
+
     private val CHILD_PROJECTION = arrayOf(
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,

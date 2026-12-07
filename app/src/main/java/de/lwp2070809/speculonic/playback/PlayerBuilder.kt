@@ -2,10 +2,12 @@ package de.lwp2070809.speculonic.playback
 
 import android.content.Context
 import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -26,76 +28,35 @@ class PlayerBuilder(
     private val context: Context,
     private val musicDao: MusicDao
 ) {
-    
     fun build(
-        playbackCache: androidx.media3.datasource.cache.Cache,
-        downloadCache: androidx.media3.datasource.cache.Cache,
+        playbackCache: Cache,
+        downloadCache: Cache,
         handleAudioFocus: Boolean = true,
         checkRestriction: () -> Boolean
     ): ExoPlayer {
-        
-        val okHttpClient = NetworkModule.provideStreamOkHttpClient(context)
-        val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-
-        val restrictedHttpDataSourceFactory = DataSource.Factory {
-            val upstream = httpDataSourceFactory.createDataSource()
-            NetworkRestrictedDataSource(upstream, checkRestriction)
+        val httpDataSourceFactory = OkHttpDataSource.Factory(NetworkModule.provideStreamOkHttpClient(context))
+        val restrictedFactory = DataSource.Factory {
+            NetworkRestrictedDataSource(httpDataSourceFactory.createDataSource(), checkRestriction)
         }
-
-        
-        
-        
-        
-
-        val playbackDataSourceFactory = PlaybackBuffer.playerFactory(playbackCache, restrictedHttpDataSourceFactory)
-
-        
-        
-        
+        val playbackDataSourceFactory = PlaybackBuffer.playerFactory(playbackCache, restrictedFactory)
         val persistentDataSourceFactory = CacheDataSource.Factory()
             .setCache(downloadCache)
             .setUpstreamDataSourceFactory(playbackDataSourceFactory)
             .setCacheWriteDataSinkFactory(null)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-        
         val fallbackDataSourceFactory = DataSource.Factory {
-            val upstream = persistentDataSourceFactory.createDataSource()
-            LocalFallbackDataSource(context, upstream, musicDao)
+            LocalFallbackDataSource(context, persistentDataSourceFactory.createDataSource(), musicDao)
         }
 
-        val extractorsFactory = DefaultExtractorsFactory()
-
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        val mediaSourceFactory = ProgressiveMediaSource.Factory(
-            fallbackDataSourceFactory, extractorsFactory
-        )
-
+        val mediaSourceFactory = ProgressiveMediaSource.Factory(fallbackDataSourceFactory, DefaultExtractorsFactory())
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
-            
-        
-        val minBuffer = 15_000
-        val maxBuffer = 30_000
-        val playBuffer = 1_500
-        val rebuffer = 2_500
-
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(minBuffer, maxBuffer, playBuffer, rebuffer)
+            .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, PLAY_BUFFER_MS, REBUFFER_MS)
             .build()
 
-        
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildVideoRenderers(
                 context: Context,
@@ -111,7 +72,7 @@ class PlayerBuilder(
             override fun buildTextRenderers(
                 context: Context,
                 output: TextOutput,
-                outputLooper: android.os.Looper,
+                outputLooper: Looper,
                 extensionRendererMode: Int,
                 out: ArrayList<Renderer>
             ) = Unit
@@ -123,5 +84,12 @@ class PlayerBuilder(
             .setLoadControl(loadControl)
             .setDeviceVolumeControlEnabled(true)
             .build()
+    }
+
+    private companion object {
+        const val MIN_BUFFER_MS = 15_000
+        const val MAX_BUFFER_MS = 30_000
+        const val PLAY_BUFFER_MS = 1_500
+        const val REBUFFER_MS = 2_500
     }
 }

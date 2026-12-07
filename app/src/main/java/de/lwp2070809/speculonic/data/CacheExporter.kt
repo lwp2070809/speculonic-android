@@ -20,6 +20,7 @@ import de.lwp2070809.speculonic.data.db.dao.MusicDao
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.util.FormatUtils
 import de.lwp2070809.speculonic.util.LogManager
+import de.lwp2070809.speculonic.util.MediaFormatUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -62,13 +63,8 @@ class CacheExporter @Inject constructor(
     private var cachedRootDoc: Pair<String, DocumentFile>? = null
 
     private fun getCachedOrCreateRootDoc(targetSafUriString: String): DocumentFile? {
-        val hasPermission = context.contentResolver.persistedUriPermissions.any {
-            it.uri.toString() == targetSafUriString && it.isReadPermission && it.isWritePermission
-        }
-        if (!hasPermission) {
-            synchronized(this) {
-                cachedRootDoc = null
-            }
+        if (!SafDirectoryHelper.hasReadWritePermission(context, targetSafUriString)) {
+            synchronized(this) { cachedRootDoc = null }
             LogManager.w("CacheExporter: SAF permissions revoked for $targetSafUriString")
             throw SecurityException("SAF_PERMISSION_EXPIRED")
         }
@@ -81,16 +77,9 @@ class CacheExporter @Inject constructor(
             if (secondCheck != null && secondCheck.first == targetSafUriString) {
                 return secondCheck.second
             }
-            val targetUri = targetSafUriString.toUri()
-            return DocumentFile.fromTreeUri(context, targetUri)?.also {
+            return DocumentFile.fromTreeUri(context, targetSafUriString.toUri())?.also {
                 cachedRootDoc = targetSafUriString to it
             }
-        }
-    }
-
-    fun invalidateCache() {
-        synchronized(this) {
-            cachedRootDoc = null
         }
     }
 
@@ -183,6 +172,20 @@ class CacheExporter @Inject constructor(
         }
     }
 
+    private fun resolveCacheAndLength(
+        cacheDataSourceFactory: CacheDataSource.Factory,
+        songId: String
+    ): Result<Pair<androidx.media3.datasource.cache.Cache, Long>> {
+        val cache = cacheDataSourceFactory.cache
+            ?: return Result.failure(IllegalStateException("缓存实例缺失"))
+        val contentLength = getCacheContentLength(cache, songId)
+        if (contentLength <= 0) {
+            LogManager.e("CacheExporter: Could not determine content length for $songId")
+            return Result.failure(IOException("缓存文件不完整"))
+        }
+        return Result.success(cache to contentLength)
+    }
+
     suspend fun exportToSaf(
         song: Song,
         lyrics: String? = null,
@@ -191,14 +194,8 @@ class CacheExporter @Inject constructor(
     ): Result<String> = withContext(Dispatchers.IO) {
         val targetSafUriString = preferencesManager.cacheLocation.first().takeIf { it.isNotBlank() }
             ?: return@withContext Result.failure(IllegalStateException("SAF未配置"))
-
-        val cache = cacheDataSourceFactory.cache
-            ?: return@withContext Result.failure(IllegalStateException("缓存实例缺失"))
-        val contentLength = getCacheContentLength(cache, song.id)
-        if (contentLength <= 0) {
-            LogManager.e("CacheExporter: Could not determine content length for ${song.id}")
-            return@withContext Result.failure(IOException("缓存文件不完整"))
-        }
+        val (cache, contentLength) = resolveCacheAndLength(cacheDataSourceFactory, song.id)
+            .getOrElse { return@withContext Result.failure(it) }
 
         val outcome = streamAudioToSafTarget(
             song = song,
@@ -242,7 +239,7 @@ class CacheExporter @Inject constructor(
             )
             val targetDocUri = preScanned[resolvedFileName]?.uri ?: run {
                 val createdDoc = resolvedRootDoc.createFile(
-                    FormatUtils.getMimeTypeFromExtension(suffix),
+                    MediaFormatUtils.getMimeTypeFromExtension(suffix),
                     resolvedFileName
                 ) ?: run {
                     LogManager.e("CacheExporter: Could not create file in SAF: $resolvedFileName")
@@ -294,11 +291,9 @@ class CacheExporter @Inject constructor(
         targetTranscodeFormat: String?,
         register: suspend (String) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
-        val cache = cacheDataSourceFactory.cache
-            ?: return@withContext Result.failure(IllegalStateException("缓存实例缺失"))
-        val length = getCacheContentLength(cache, song.id)
-        if (length <= 0) return@withContext Result.failure(IOException("缓存文件不完整"))
-        val directory = File(context.getExternalFilesDir(null) ?: context.filesDir, "media_exported_private")
+        val (cache, length) = resolveCacheAndLength(cacheDataSourceFactory, song.id)
+            .getOrElse { return@withContext Result.failure(it) }
+        val directory = File(context.getExternalFilesDir(null) ?: context.filesDir, CacheManager.PRIVATE_EXPORT_DIR_NAME)
         val suffix = resolveExtension(song, targetTranscodeFormat, preferencesManager.targetTranscodeFormat.first())
         val target = File(directory, buildExportFileName(song, suffix))
         var staging: File? = null
@@ -387,7 +382,7 @@ class CacheExporter @Inject constructor(
     internal suspend fun cleanupOrphanedPrivateFiles(musicDao: MusicDao): Unit = withContext(Dispatchers.IO) {
         privateFilesMutex.withLock {
             val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
-            val privateExportedDir = File(baseDir, "media_exported_private")
+            val privateExportedDir = File(baseDir, CacheManager.PRIVATE_EXPORT_DIR_NAME)
             if (!privateExportedDir.exists()) return@withLock
 
             val validPrivatePaths = musicDao.getAllCachedSongs()
@@ -403,7 +398,7 @@ class CacheExporter @Inject constructor(
                 ?.filter { it.isFile && it.name != ".nomedia" }
                 ?.forEach { file ->
                     val isLrc = file.name.endsWith(".lrc")
-                    val isAudio = FormatUtils.isSupportedAudioFile(file.name)
+                    val isAudio = MediaFormatUtils.isSupportedAudioFile(file.name)
                     val isOrphan = (isAudio && !validPrivatePaths.contains(file.absolutePath)) ||
                         (isLrc && !validPrivateLrcPaths.contains(file.absolutePath))
                     if (isOrphan || isAbandonedStagingFile(file)) {
@@ -442,7 +437,7 @@ class CacheExporter @Inject constructor(
             val preScanned = SafDirectoryHelper.findWriteTargets(context, treeUri, targetNames)
             val existing = preScanned[resolvedFileName]
             val matches = existing != null && safFileMatchesSource(existing, sourceFile)
-            val mime = FormatUtils.getMimeTypeFromExtension(suffix)
+            val mime = MediaFormatUtils.getMimeTypeFromExtension(suffix)
             if (!matches) {
                 // No [songId] in this name: even an interrupted/conflicting copy cannot be auto-linked.
                 staging = resolvedRootDoc.createFile(mime, "migration-${UUID.randomUUID()}.part")

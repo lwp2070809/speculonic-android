@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -49,6 +48,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,8 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.ui.components.SpinningIcon
 import de.lwp2070809.speculonic.ui.components.TopBarState
-import de.lwp2070809.speculonic.ui.navigation.AdaptiveNavigationDefaults
 import de.lwp2070809.speculonic.ui.navigation.AppRoute
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -71,7 +72,7 @@ private const val WIFI_HIGHLIGHT_MS = 3000L
 fun MainTopBar(
     currentRoute: NavKey?,
     currentBackStack: List<NavKey> = emptyList(),
-    listPaneWidth: Dp = AdaptiveNavigationDefaults.ListPanePreferredWidth,
+    listPaneWidth: Dp = 360.dp,
     topBarState: TopBarState,
     onBackClick: () -> Unit,
     onSearchClick: () -> Unit,
@@ -103,6 +104,26 @@ fun MainTopBar(
         }
     }
 
+    val syncContentDescription = stringResource(R.string.sync_detail_title)
+    val actionControls: @Composable () -> Unit = {
+        IconButton(
+            onClick = onSyncStatusClick,
+            modifier = Modifier
+                .size(34.dp)
+                .semantics { contentDescription = syncContentDescription }
+        ) {
+            CloudSyncIcon(isSyncing = isSyncing, showCloudDoneRecent = showCloudDoneRecent, hasError = syncError != null)
+        }
+        IconButton(onClick = triggerOfflineToggle, modifier = Modifier.size(34.dp)) {
+            WifiOfflineIcon(offlineMode = offlineMode, isTriggeredRecent = showWifiHighlightRecent)
+        }
+        DownloadBounceIconButton(
+            activeDownloadsCount = activeDownloadsCount,
+            onClick = onDownloadManagerClick,
+            modifier = Modifier.offset(y = (-1).dp)
+        )
+    }
+
     if (isDualPane) {
         DualPaneTopBar(
             currentRoute = currentRoute,
@@ -112,15 +133,7 @@ fun MainTopBar(
             onBackClick = onBackClick,
             onLeftBackClick = onLeftBackClick,
             onSearchClick = onSearchClick,
-            isSyncing = isSyncing,
-            showCloudDoneRecent = showCloudDoneRecent,
-            syncError = syncError,
-            onSyncStatusClick = onSyncStatusClick,
-            activeDownloadsCount = activeDownloadsCount,
-            onDownloadManagerClick = onDownloadManagerClick,
-            offlineMode = offlineMode,
-            showWifiHighlightRecent = showWifiHighlightRecent,
-            onToggleOfflineClick = triggerOfflineToggle
+            actionControls = actionControls
         )
     } else {
         SinglePaneTopBar(
@@ -128,15 +141,7 @@ fun MainTopBar(
             topBarState = topBarState,
             onBackClick = onBackClick,
             onSearchClick = onSearchClick,
-            isSyncing = isSyncing,
-            showCloudDoneRecent = showCloudDoneRecent,
-            syncError = syncError,
-            onSyncStatusClick = onSyncStatusClick,
-            activeDownloadsCount = activeDownloadsCount,
-            onDownloadManagerClick = onDownloadManagerClick,
-            offlineMode = offlineMode,
-            showWifiHighlightRecent = showWifiHighlightRecent,
-            onToggleOfflineClick = triggerOfflineToggle
+            actionControls = actionControls
         )
     }
 }
@@ -157,57 +162,13 @@ private fun rememberCloudDoneRecent(isSyncing: Boolean): Boolean {
 }
 
 @Composable
-private fun TopBarActionControls(
-    isSyncing: Boolean,
-    showCloudDoneRecent: Boolean,
-    syncError: String?,
-    onSyncStatusClick: () -> Unit,
-    offlineMode: Boolean,
-    showWifiHighlightRecent: Boolean,
-    onToggleOfflineClick: () -> Unit,
-    activeDownloadsCount: Int,
-    onDownloadManagerClick: () -> Unit
-) {
-    IconButton(
-        onClick = onSyncStatusClick,
-        modifier = Modifier.size(34.dp)
-    ) {
-        CloudSyncIcon(
-            isSyncing = isSyncing,
-            showCloudDoneRecent = showCloudDoneRecent,
-            hasError = syncError != null
-        )
-    }
-    IconButton(
-        onClick = onToggleOfflineClick,
-        modifier = Modifier.size(34.dp)
-    ) {
-        WifiOfflineIcon(
-            offlineMode = offlineMode,
-            isTriggeredRecent = showWifiHighlightRecent
-        )
-    }
-    DownloadBounceIconButton(
-        activeDownloadsCount = activeDownloadsCount,
-        onClick = onDownloadManagerClick,
-        modifier = Modifier.offset(y = (-1).dp)
-    )
-}
-
-@Composable
 private fun TopBarSearchButton(
     onSearchClick: () -> Unit,
     compact: Boolean
 ) {
     IconButton(
         onClick = onSearchClick,
-        modifier = if (compact) {
-            Modifier
-                .size(34.dp)
-                .offset(y = 2.dp)
-        } else {
-            Modifier
-        }
+        modifier = if (compact) Modifier.size(34.dp).offset(y = 2.dp) else Modifier
     ) {
         Icon(
             imageVector = Icons.Default.Search,
@@ -226,15 +187,7 @@ private fun DualPaneTopBar(
     onBackClick: () -> Unit,
     onLeftBackClick: (() -> Unit)?,
     onSearchClick: () -> Unit,
-    isSyncing: Boolean,
-    showCloudDoneRecent: Boolean,
-    syncError: String?,
-    onSyncStatusClick: () -> Unit,
-    activeDownloadsCount: Int,
-    onDownloadManagerClick: () -> Unit,
-    offlineMode: Boolean,
-    showWifiHighlightRecent: Boolean,
-    onToggleOfflineClick: () -> Unit
+    actionControls: @Composable () -> Unit
 ) {
     val activeListRoute = currentBackStack
         .filterIsInstance<AppRoute>()
@@ -284,7 +237,7 @@ private fun DualPaneTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.cd_back),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -300,17 +253,7 @@ private fun DualPaneTopBar(
                         modifier = Modifier.weight(1f, fill = false)
                     )
 
-                    TopBarActionControls(
-                        isSyncing = isSyncing,
-                        showCloudDoneRecent = showCloudDoneRecent,
-                        syncError = syncError,
-                        onSyncStatusClick = onSyncStatusClick,
-                        offlineMode = offlineMode,
-                        showWifiHighlightRecent = showWifiHighlightRecent,
-                        onToggleOfflineClick = onToggleOfflineClick,
-                        activeDownloadsCount = activeDownloadsCount,
-                        onDownloadManagerClick = onDownloadManagerClick
-                    )
+                    actionControls()
                 }
 
                 if (activeListRoute != AppRoute.Settings) {
@@ -366,15 +309,7 @@ private fun SinglePaneTopBar(
     topBarState: TopBarState,
     onBackClick: () -> Unit,
     onSearchClick: () -> Unit,
-    isSyncing: Boolean,
-    showCloudDoneRecent: Boolean,
-    syncError: String?,
-    onSyncStatusClick: () -> Unit,
-    activeDownloadsCount: Int,
-    onDownloadManagerClick: () -> Unit,
-    offlineMode: Boolean,
-    showWifiHighlightRecent: Boolean,
-    onToggleOfflineClick: () -> Unit
+    actionControls: @Composable () -> Unit
 ) {
     val brandName = stringResource(R.string.app_bar_brand_name)
     val appRoute = currentRoute as? AppRoute
@@ -405,17 +340,7 @@ private fun SinglePaneTopBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        TopBarActionControls(
-                            isSyncing = isSyncing,
-                            showCloudDoneRecent = showCloudDoneRecent,
-                            syncError = syncError,
-                            onSyncStatusClick = onSyncStatusClick,
-                            offlineMode = offlineMode,
-                            showWifiHighlightRecent = showWifiHighlightRecent,
-                            onToggleOfflineClick = onToggleOfflineClick,
-                            activeDownloadsCount = activeDownloadsCount,
-                            onDownloadManagerClick = onDownloadManagerClick
-                        )
+                        actionControls()
                     }
                 } else {
                     Text(
@@ -442,7 +367,7 @@ private fun SinglePaneTopBar(
                         onBackClick()
                     }
                 }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
             }
         },
@@ -463,75 +388,46 @@ private fun DownloadBounceIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val translationY = if (activeDownloadsCount > 0) {
-        val infiniteTransition = rememberInfiniteTransition(label = "download_bounce")
-        infiniteTransition.animateFloat(
-            initialValue = -4f,
-            targetValue = 4f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "translationY"
+    val isActive = activeDownloadsCount > 0
+    val animSpec = remember {
+        infiniteRepeatable<Float>(
+            animation = tween(1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
         )
-    } else {
-        remember { mutableFloatStateOf(0f) }
     }
+    val infiniteTransition = if (isActive) rememberInfiniteTransition(label = "download_bounce") else null
+    val translationY = infiniteTransition?.animateFloat(-4f, 4f, animSpec, label = "translationY")
+        ?: remember { mutableFloatStateOf(0f) }
+    val alpha = infiniteTransition?.animateFloat(1f, 0f, animSpec, label = "alpha")
+        ?: remember { mutableFloatStateOf(1f) }
+    val tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
 
-    val alpha = if (activeDownloadsCount > 0) {
-        val infiniteTransition = rememberInfiniteTransition(label = "download_fade")
-        infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "alpha"
-        )
-    } else {
-        remember { mutableFloatStateOf(1f) }
-    }
-
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(34.dp)
-    ) {
+    IconButton(onClick = onClick, modifier = modifier.size(34.dp)) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(26.dp)) {
-            if (activeDownloadsCount > 0) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_symbol_arrow_downward),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            this.translationY = translationY.value * density
-                            this.alpha = alpha.value
+            Icon(
+                painter = painterResource(R.drawable.ic_symbol_arrow_downward),
+                contentDescription = stringResource(R.string.download_manager),
+                tint = tint,
+                modifier = Modifier
+                    .size(20.dp)
+                    .then(
+                        if (isActive) {
+                            Modifier.graphicsLayer {
+                                this.translationY = translationY.value * density
+                                this.alpha = alpha.value
+                            }
+                        } else {
+                            Modifier
                         }
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.5.dp)
-                        .size(width = 16.dp, height = 2.dp)
-                        .background(MaterialTheme.colorScheme.primary, shape = CircleShape)
-                )
-            } else {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_symbol_arrow_downward),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                    modifier = Modifier.size(20.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.dp)
-                        .size(width = 16.dp, height = 2.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), shape = CircleShape)
-                )
-            }
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (isActive) 3.5.dp else 3.dp)
+                    .size(width = 16.dp, height = 2.dp)
+                    .background(tint, shape = CircleShape)
+            )
         }
     }
 }
@@ -543,36 +439,25 @@ private fun CloudSyncIcon(
     modifier: Modifier = Modifier,
     hasError: Boolean = false
 ) {
-    val targetAlpha = if (isSyncing || showCloudDoneRecent) 1f else 0.4f
     val alphaState = animateFloatAsState(
-        targetValue = targetAlpha,
+        targetValue = if (isSyncing || showCloudDoneRecent) 1f else 0.4f,
         animationSpec = tween(durationMillis = 500),
         label = "alpha"
     )
-
     val syncingAlphaState = animateFloatAsState(
         targetValue = if (isSyncing) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = 500,
-            delayMillis = 0
-        ),
+        animationSpec = tween(durationMillis = 500),
         label = "syncingAlpha"
     )
+    val postSyncDelay = if (isSyncing) 0 else 500
     val doneAlphaState = animateFloatAsState(
         targetValue = if (isSyncing || hasError) 0f else 1f,
-        animationSpec = tween(
-            durationMillis = 500,
-            delayMillis = if (isSyncing) 0 else 500
-        ),
+        animationSpec = tween(durationMillis = 500, delayMillis = postSyncDelay),
         label = "doneAlpha"
     )
-
     val errorAlphaState = animateFloatAsState(
         targetValue = if (!isSyncing && hasError) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = 500,
-            delayMillis = if (isSyncing) 0 else 500
-        ),
+        animationSpec = tween(durationMillis = 500, delayMillis = postSyncDelay),
         label = "errorAlpha"
     )
 
@@ -582,7 +467,7 @@ private fun CloudSyncIcon(
     ) {
         Box(modifier = Modifier.graphicsLayer { alpha = doneAlphaState.value }) {
             Icon(
-                painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_cloud_done),
+                painter = painterResource(R.drawable.ic_symbol_cloud_done),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)
@@ -591,31 +476,33 @@ private fun CloudSyncIcon(
 
         Box(modifier = Modifier.graphicsLayer { alpha = syncingAlphaState.value }) {
             Icon(
-                painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_cloud),
+                painter = painterResource(R.drawable.ic_symbol_cloud),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)
             )
 
-            val syncIconOffsetX = 0.5.dp
-            val syncIconOffsetY = 0.dp
-            val syncIconSize = 15.dp
-
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = syncIconOffsetX, y = syncIconOffsetY)
+                    .offset(x = 0.5.dp, y = 0.dp)
                     .background(MaterialTheme.colorScheme.surface, shape = CircleShape)
                     .padding(1.dp)
             ) {
+                val syncPainter = painterResource(R.drawable.ic_symbol_sync)
                 if (isSyncing) {
-                    SpinningCloudSyncBadgeIcon(modifier = Modifier.size(syncIconSize))
+                    SpinningIcon(
+                        painter = syncPainter,
+                        tint = MaterialTheme.colorScheme.primary,
+                        durationMillis = 1500,
+                        modifier = Modifier.size(15.dp)
+                    )
                 } else {
                     Icon(
-                        painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_sync),
+                        painter = syncPainter,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(syncIconSize)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -623,7 +510,7 @@ private fun CloudSyncIcon(
 
         Box(modifier = Modifier.graphicsLayer { alpha = errorAlphaState.value }) {
             Icon(
-                painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_cloud_alert),
+                painter = painterResource(R.drawable.ic_cloud_alert),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(26.dp)
@@ -633,49 +520,20 @@ private fun CloudSyncIcon(
 }
 
 @Composable
-private fun SpinningCloudSyncBadgeIcon(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "sync_rotation")
-    val rotationState = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
-    )
-    Icon(
-        painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_sync),
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = modifier.graphicsLayer { rotationZ = rotationState.value }
-    )
-}
-
-@Composable
 private fun WifiOfflineIcon(
     offlineMode: Boolean,
     isTriggeredRecent: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val targetAlpha = if (isTriggeredRecent) 1f else 0.4f
     val alphaState = animateFloatAsState(
-        targetValue = targetAlpha,
+        targetValue = if (isTriggeredRecent) 1f else 0.4f,
         animationSpec = tween(durationMillis = 500),
         label = "alpha"
     )
 
     Icon(
-        painter = if (offlineMode) {
-            androidx.compose.ui.res.painterResource(
-                id = de.lwp2070809.speculonic.R.drawable.ic_symbol_wifi_off
-            )
-        } else {
-            androidx.compose.ui.res.painterResource(
-                id = de.lwp2070809.speculonic.R.drawable.ic_symbol_wifi
-            )
-        },
-        contentDescription = null,
+        painter = painterResource(if (offlineMode) R.drawable.ic_symbol_wifi_off else R.drawable.ic_symbol_wifi),
+        contentDescription = stringResource(R.string.offline_mode),
         tint = MaterialTheme.colorScheme.primary,
         modifier = modifier
             .size(26.dp)

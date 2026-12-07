@@ -10,7 +10,6 @@ interface ConnectionPrefs {
     val password: Flow<String>
     val credentialsResetWarning: StateFlow<Boolean>
     val serverCapabilities: Flow<ServerCapabilities?>
-    val lastPingTime: Flow<Long>
     val allowInsecureConnections: Flow<Boolean>
     val offlineModeEnabled: Flow<Boolean>
     val autoOfflineOnMetered: Flow<Boolean>
@@ -22,13 +21,8 @@ interface ConnectionPrefs {
     suspend fun readLastAccountFingerprint(): String?
 
     fun getServerCapabilitiesSync(): ServerCapabilities?
-    fun setServerCapabilitiesSync(caps: ServerCapabilities?)
-
     fun getLastPingTimeSync(): Long
-    fun setLastPingTimeSync(time: Long)
-
     fun getAllowInsecureConnectionsSync(): Boolean
-    fun setAllowInsecureConnectionsSync(allow: Boolean)
 
     suspend fun saveServerSettings(url: String, user: String, pass: String)
     suspend fun saveServerCapabilities(caps: ServerCapabilities?)

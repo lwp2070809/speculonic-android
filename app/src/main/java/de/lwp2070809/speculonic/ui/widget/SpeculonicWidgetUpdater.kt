@@ -1,9 +1,12 @@
 package de.lwp2070809.speculonic.ui.widget
 
 import android.content.Context
+import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
-import dagger.hilt.android.EntryPointAccessors
+import de.lwp2070809.speculonic.data.PreferencesManager
+import de.lwp2070809.speculonic.data.db.AppDatabase
+import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.playback.PlaybackService
 import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.CancellationException
@@ -23,43 +26,31 @@ import kotlinx.coroutines.withContext
  */
 object SpeculonicWidgetUpdater {
     private const val UPDATE_DEBOUNCE_MS = 300L
-    private const val COVER_PRELOAD_TARGET_DP = 120
-    private const val DEFAULT_WIDGET_ALPHA = 0.85f
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val updateChannel = Channel<Context>(Channel.CONFLATED)
     private val updateMutex = Mutex()
 
-    data class ServiceTrackSnapshot(
-        val songId: String,
-        val title: String,
-        val artist: String,
-        val artworkUri: String,
-        val isPlaying: Boolean
-    )
-
     private data class WidgetTrackPayload(
         val songId: String,
         val title: String,
         val artist: String,
-        val album: String,
-        val artworkUri: String,
-        val isPlaying: Boolean,
-        val hasTrack: Boolean
+        val album: String = "",
+        val artworkUri: String = "",
+        val isPlaying: Boolean = false,
+        val hasTrack: Boolean = true
     )
 
     @Volatile
-    private var serviceTrackOverride: ServiceTrackSnapshot? = null
+    private var serviceTrackOverride: WidgetTrackPayload? = null
 
     init {
         scope.launch {
             for (context in updateChannel) {
                 delay(UPDATE_DEBOUNCE_MS)
-                // 消化在 300ms 延时期间可能流入的新触发，直接保留最新上下文
                 var latestContext = context
                 while (true) {
-                    val next = updateChannel.tryReceive().getOrNull() ?: break
-                    latestContext = next
+                    latestContext = updateChannel.tryReceive().getOrNull() ?: break
                 }
                 updateWidgetsInternal(latestContext)
             }
@@ -74,7 +65,7 @@ object SpeculonicWidgetUpdater {
         artworkUri: String,
         isPlaying: Boolean
     ) {
-        serviceTrackOverride = ServiceTrackSnapshot(
+        serviceTrackOverride = WidgetTrackPayload(
             songId = songId,
             title = title,
             artist = artist,
@@ -88,66 +79,61 @@ object SpeculonicWidgetUpdater {
         serviceTrackOverride = null
     }
 
-    /**
-     * 队列化异步更新（内置 300ms 并发安全防抖）
-     */
     fun enqueueUpdate(context: Context) {
-        val appContext = context.applicationContext
-        updateChannel.trySend(appContext)
+        updateChannel.trySend(context.applicationContext)
     }
 
-    /**
-     * 服务销毁或状态异常时立即强制将桌面微件重置为暂停态（跳过 300ms 防抖）
-     */
-    suspend fun resetPlayingStateImmediate(context: Context) = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
+    /** 服务销毁或状态异常时立即强制将桌面微件重置为暂停态（跳过 300ms 防抖） */
+    suspend fun resetPlayingStateImmediate(context: Context) {
         clearServiceTrackOverride()
-        updateMutex.withLock {
-            try {
-                while (updateChannel.tryReceive().isSuccess) {
-                    // 清空排队中的旧触发，避免后续防抖刷新覆盖刚写入的暂停态
-                }
-                if (PlaybackService.isServiceActive && (PlaybackService.isPlayerPlaying || PlaybackService.isPlaybackIntended)) {
-                    return@withLock
-                }
-                clearStalePlayingFlagLocked(appContext)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                LogManager.w("SpeculonicWidgetUpdater: Failed to reset playing state immediately: ${e.message}")
-            }
-        }
+        clearStalePlayingIfInactive(
+            context = context,
+            drainPendingUpdates = true,
+            checkControllerActive = false,
+            errorPrefix = "reset playing state immediately"
+        )
     }
 
-    /**
-     * 应用冷启动时自愈：若进程曾被强杀导致持久化状态仍停留在播放中，立即修正为暂停态
-     */
-    suspend fun reconcileStalePlayingState(context: Context) = withContext(Dispatchers.IO) {
+    /** 应用冷启动时自愈：若进程曾被强杀导致持久化状态仍停留在播放中，立即修正为暂停态 */
+    suspend fun reconcileStalePlayingState(context: Context) = clearStalePlayingIfInactive(
+        context = context,
+        drainPendingUpdates = false,
+        checkControllerActive = true,
+        errorPrefix = "reconcile stale playing state"
+    )
+
+    private fun isServiceActivelyPlaying(): Boolean =
+        PlaybackService.isServiceActive && (PlaybackService.isPlayerPlaying || PlaybackService.isPlaybackIntended)
+
+    private suspend fun clearStalePlayingIfInactive(
+        context: Context,
+        drainPendingUpdates: Boolean,
+        checkControllerActive: Boolean,
+        errorPrefix: String
+    ) = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         updateMutex.withLock {
             try {
-                if (PlaybackService.isServiceActive && (PlaybackService.isPlayerPlaying || PlaybackService.isPlaybackIntended)) {
-                    return@withLock
+                if (drainPendingUpdates) {
+                    while (updateChannel.tryReceive().isSuccess) {
+                        // 清空排队中的旧触发，避免后续防抖刷新覆盖刚写入的暂停态
+                    }
                 }
-                val entryPoint = EntryPointAccessors.fromApplication(
-                    appContext,
-                    WidgetEntryPoint::class.java
-                )
-                if (entryPoint.playbackController().playbackState.value.showPauseButton) {
+                if (isServiceActivelyPlaying()) return@withLock
+                if (checkControllerActive && widgetEntryPoint(appContext).playbackController().playbackState.value.showPauseButton) {
                     return@withLock
                 }
                 clearStalePlayingFlagLocked(appContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                LogManager.w("SpeculonicWidgetUpdater: Failed to reconcile stale playing state: ${e.message}")
+                LogManager.w("SpeculonicWidgetUpdater: Failed to $errorPrefix: ${e.message}")
             }
         }
     }
 
     private suspend fun clearStalePlayingFlagLocked(context: Context) {
-        val glanceAppWidgetManager = GlanceAppWidgetManager(context)
-        val glanceIds = glanceAppWidgetManager.getGlanceIds(SpeculonicMusicWidget::class.java)
+        val glanceIds = GlanceAppWidgetManager(context).getGlanceIds(SpeculonicMusicWidget::class.java)
         if (glanceIds.isEmpty()) return
 
         val widget = SpeculonicMusicWidget()
@@ -155,31 +141,19 @@ object SpeculonicWidgetUpdater {
             var wasPlaying = false
             updateAppWidgetState(context, glanceId) { prefs ->
                 wasPlaying = prefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false
-                if (wasPlaying) {
-                    prefs[WidgetStateKeys.KEY_IS_PLAYING] = false
-                }
+                if (wasPlaying) prefs[WidgetStateKeys.KEY_IS_PLAYING] = false
             }
-            if (wasPlaying) {
-                widget.update(context, glanceId)
-            }
+            if (wasPlaying) widget.update(context, glanceId)
         }
     }
 
-    /**
-     * 执行微件状态写入与跨进程刷新
-     */
-    suspend fun updateWidgetsInternal(context: Context) = withContext(Dispatchers.IO) {
+    private suspend fun updateWidgetsInternal(context: Context) = withContext(Dispatchers.IO) {
         updateMutex.withLock {
             try {
-                val glanceAppWidgetManager = GlanceAppWidgetManager(context)
-                val glanceIds = glanceAppWidgetManager.getGlanceIds(SpeculonicMusicWidget::class.java)
+                val glanceIds = GlanceAppWidgetManager(context).getGlanceIds(SpeculonicMusicWidget::class.java)
                 if (glanceIds.isEmpty()) return@withLock
 
-                val entryPoint = EntryPointAccessors.fromApplication(
-                    context.applicationContext,
-                    WidgetEntryPoint::class.java
-                )
-                val payload = resolveWidgetTrackPayload(entryPoint)
+                val payload = resolveWidgetTrackPayload(widgetEntryPoint(context))
                 preloadWidgetCoverArt(context, payload)
                 writePayloadToWidgets(context, glanceIds, payload)
             } catch (e: CancellationException) {
@@ -215,7 +189,7 @@ object SpeculonicWidgetUpdater {
 
         val currentSong = db.musicDao().getSongById(initialSongId)
         val resolvedArtwork = cleanedArtworkUri.ifEmpty {
-            currentSong?.coverArt?.let { repo.buildCoverArtUrl(it) } ?: ""
+            currentSong?.coverArt?.let(repo::buildCoverArtUrl) ?: ""
         }
         return WidgetTrackPayload(
             songId = initialSongId,
@@ -229,32 +203,29 @@ object SpeculonicWidgetUpdater {
     }
 
     private suspend fun resolveLastPlayedWidgetPayload(
-        db: de.lwp2070809.speculonic.data.db.AppDatabase,
-        repo: de.lwp2070809.speculonic.domain.repository.SubsonicRepository,
-        prefs: de.lwp2070809.speculonic.data.PreferencesManager,
+        db: AppDatabase,
+        repo: SubsonicRepository,
+        prefs: PreferencesManager,
         isPlaying: Boolean
     ): WidgetTrackPayload {
-        val lastId = prefs.lastSongId.first() ?: ""
-        val lastSong = if (lastId.isNotEmpty()) db.musicDao().getSongById(lastId) else null
-        if (lastSong == null) {
-            return WidgetTrackPayload("", "", "", "", "", isPlaying, hasTrack = false)
-        }
+        val lastId = prefs.lastSongId.first().orEmpty()
+        val lastSong = lastId.takeIf { it.isNotEmpty() }?.let { db.musicDao().getSongById(it) }
+            ?: return WidgetTrackPayload("", "", "", isPlaying = isPlaying, hasTrack = false)
         return WidgetTrackPayload(
             songId = lastSong.id,
             title = lastSong.title,
             artist = lastSong.artist ?: "",
             album = lastSong.album ?: "",
-            artworkUri = lastSong.coverArt?.let { repo.buildCoverArtUrl(it) } ?: "",
+            artworkUri = lastSong.coverArt?.let(repo::buildCoverArtUrl) ?: "",
             isPlaying = isPlaying,
             hasTrack = true
         )
     }
 
     private suspend fun preloadWidgetCoverArt(context: Context, payload: WidgetTrackPayload) {
-        if (!payload.hasTrack) return
-        if (payload.artworkUri.isEmpty() && payload.songId.isEmpty()) return
+        if (!payload.hasTrack || (payload.artworkUri.isEmpty() && payload.songId.isEmpty())) return
         try {
-            WidgetCoverLoader.loadCover(context, payload.artworkUri, payload.songId, targetDp = COVER_PRELOAD_TARGET_DP)
+            WidgetCoverLoader.loadCover(context, payload.artworkUri, payload.songId, WidgetStateKeys.COVER_PRELOAD_DP)
         } catch (coverEx: Exception) {
             LogManager.w("SpeculonicWidgetUpdater: Pre-caching cover failed: ${coverEx.message}")
         }
@@ -262,7 +233,7 @@ object SpeculonicWidgetUpdater {
 
     private suspend fun writePayloadToWidgets(
         context: Context,
-        glanceIds: List<androidx.glance.GlanceId>,
+        glanceIds: List<GlanceId>,
         payload: WidgetTrackPayload
     ) {
         val widget = SpeculonicMusicWidget()
@@ -276,7 +247,7 @@ object SpeculonicWidgetUpdater {
                 prefs[WidgetStateKeys.KEY_IS_PLAYING] = payload.isPlaying
                 prefs[WidgetStateKeys.KEY_HAS_TRACK] = payload.hasTrack
                 if (!prefs.contains(WidgetStateKeys.KEY_BACKGROUND_ALPHA)) {
-                    prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] = DEFAULT_WIDGET_ALPHA
+                    prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
                 }
             }
             widget.update(context, glanceId)

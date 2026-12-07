@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -128,24 +129,11 @@ fun Id3Tab(id3Metadata: Map<String, String>?, isCached: Boolean, limit: CopyLimi
             return@Column
         }
         id3Metadata.filterKeys { it != SongAudioMetadataExtractor.KEY_FORMAT_INFO }.forEach { (key, value) ->
-            if (key == SongAudioMetadataExtractor.KEY_LYRICS_PARSED) {
-                Column {
-                    Text(
-                        text = key,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            } else {
-                DetailItem(key, value)
-            }
+            DetailItem(
+                label = key,
+                value = value,
+                maxLines = if (key == SongAudioMetadataExtractor.KEY_LYRICS_PARSED) 3 else Int.MAX_VALUE
+            )
         }
 
         val formatInfo = id3Metadata[SongAudioMetadataExtractor.KEY_FORMAT_INFO]
@@ -205,41 +193,19 @@ fun RemoteTab(
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Text(diff.field, style = MaterialTheme.typography.labelMedium)
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
-                                .padding(4.dp)
-                        ) {
-                            Text(
-                                stringResource(R.string.local_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                diff.localValue,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
+                        DiffValueColumn(
+                            label = stringResource(R.string.local_label),
+                            value = diff.localValue,
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                                .padding(4.dp)
-                        ) {
-                            Text(
-                                stringResource(R.string.remote_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                diff.remoteValue,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                        DiffValueColumn(
+                            label = stringResource(R.string.remote_label),
+                            value = diff.remoteValue,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                 }
             }
@@ -276,10 +242,29 @@ fun compareSongs(
 }
 
 @Composable
+private fun RowScope.DiffValueColumn(
+    label: String,
+    value: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .background(containerColor)
+            .padding(4.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = contentColor)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = contentColor)
+    }
+}
+
+@Composable
 fun DetailItem(
     label: String,
     value: String,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    maxLines: Int = Int.MAX_VALUE
 ) {
     val isClickable = onClick != null
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -292,6 +277,8 @@ fun DetailItem(
             text = value,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
             color = if (isClickable) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
             textDecoration = if (isClickable) TextDecoration.Underline else TextDecoration.None,
             modifier = if (isClickable) {

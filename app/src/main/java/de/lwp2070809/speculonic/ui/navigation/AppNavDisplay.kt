@@ -1,5 +1,6 @@
 package de.lwp2070809.speculonic.ui.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
@@ -23,14 +24,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -47,16 +47,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
+import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
+import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 import de.lwp2070809.speculonic.util.LogManager
 import de.lwp2070809.speculonic.ui.screens.details.AlbumDetailScreen
 import de.lwp2070809.speculonic.ui.screens.details.AlbumDetailViewModel
@@ -72,6 +74,7 @@ import de.lwp2070809.speculonic.ui.screens.library.AlbumGrid
 import de.lwp2070809.speculonic.ui.screens.library.FavoriteList
 import de.lwp2070809.speculonic.ui.screens.library.LibraryScreen
 import de.lwp2070809.speculonic.ui.screens.library.LibraryViewModel
+import de.lwp2070809.speculonic.ui.screens.player.PlaybackQueuePane
 import de.lwp2070809.speculonic.ui.screens.settings.AboutSettings
 import de.lwp2070809.speculonic.ui.screens.settings.AdvancedSettings
 import de.lwp2070809.speculonic.ui.screens.settings.AppearanceSettings
@@ -97,65 +100,23 @@ fun AppNavDisplay(
     isStreamingAllowed: Boolean,
     serverSyncViewModel: ServerSyncViewModel,
     downloadPageVisible: Boolean,
-    directive: androidx.compose.material3.adaptive.layout.PaneScaffoldDirective,
+    directive: PaneScaffoldDirective,
     modifier: Modifier = Modifier
 ) {
     val discoverViewModel: DiscoverViewModel = hiltViewModel()
     val libraryViewModel: LibraryViewModel = hiltViewModel()
     val context = LocalContext.current
-
     val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(directive = directive)
 
-    val myTransitionSpec: AnimatedContentTransitionScope<*>.() -> ContentTransform = {
-        slideIntoContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.Start,
-            animationSpec = tween(300)
-        ) + fadeIn(animationSpec = tween(300)) togetherWith slideOutOfContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.Start,
-            animationSpec = tween(300)
-        ) + fadeOut(animationSpec = tween(300))
+    val homeListMetadata = listPaneMetadata(
+        titleRes = R.string.placeholder_detail_title,
+        subtitleRes = R.string.placeholder_detail_subtitle
+    ) {
+        Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
     }
 
-    val myPopTransitionSpec: AnimatedContentTransitionScope<*>.() -> ContentTransform = {
-        slideIntoContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(300)
-        ) + fadeIn(animationSpec = tween(300)) togetherWith slideOutOfContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(300)
-        ) + fadeOut(animationSpec = tween(300))
-    }
-
-    val myPredictivePopTransitionSpec:
-        AnimatedContentTransitionScope<androidx.navigation3.scene.Scene<NavKey>>.(Int) -> ContentTransform = {
-        slideIntoContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(300)
-        ) + fadeIn(animationSpec = tween(300)) togetherWith slideOutOfContainer(
-            towards = AnimatedContentTransitionScope.SlideDirection.End,
-            animationSpec = tween(300)
-        ) + fadeOut(animationSpec = tween(300))
-    }
-
-    val entryProvider: (NavKey) -> androidx.navigation3.runtime.NavEntry<NavKey> = entryProvider {
-        entry<AppRoute.Discover>(
-            metadata = ListDetailSceneStrategy.listPane(
-                detailPlaceholder = {
-                    PanePlaceholder(
-                        icon = {
-                            Icon(
-                                Icons.Default.Home,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        },
-                        title = stringResource(R.string.placeholder_detail_title),
-                        subtitle = stringResource(R.string.placeholder_detail_subtitle)
-                    )
-                }
-            )
-        ) {
+    val entryProvider: (NavKey) -> NavEntry<NavKey> = entryProvider {
+        entry<AppRoute.Discover>(metadata = homeListMetadata) {
             DiscoverScreen(
                 viewModel = discoverViewModel,
                 isOnline = isOnline,
@@ -169,25 +130,8 @@ fun AppNavDisplay(
             )
         }
 
-        entry<AppRoute.FavoriteSongs>(
-            metadata = ListDetailSceneStrategy.listPane(
-                detailPlaceholder = {
-                    PanePlaceholder(
-                        icon = {
-                            Icon(
-                                Icons.Default.Home,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        },
-                        title = stringResource(R.string.placeholder_detail_title),
-                        subtitle = stringResource(R.string.placeholder_detail_subtitle)
-                    )
-                }
-            )
-        ) {
-            val uiState by libraryViewModel.uiState.collectAsState()
+        entry<AppRoute.FavoriteSongs>(metadata = homeListMetadata) {
+            val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
             val downloadController = LocalDownloadController.current
             FavoriteList(
                 songs = uiState.favorites,
@@ -199,40 +143,17 @@ fun AppNavDisplay(
                 onRefresh = { libraryViewModel.refreshFavorites() },
                 isRefreshing = uiState.isRefreshing,
                 onDownloadAllClick = {
-                    uiState.favorites.forEach { song ->
-                        if (!song.isFullyCached) {
-                            downloadController.downloadSong(song)
-                        }
-                    }
+                    uiState.favorites.filterNot { it.isFullyCached }.forEach(downloadController::downloadSong)
                 },
-                onStarClick = { songId, star, onResult ->
-                    libraryViewModel.toggleStarSong(songId, star, onResult)
-                }
+                onStarClick = libraryViewModel::toggleStarSong
             )
         }
 
-        entry<AppRoute.FavoriteAlbums>(
-            metadata = ListDetailSceneStrategy.listPane(
-                detailPlaceholder = {
-                    PanePlaceholder(
-                        icon = {
-                            Icon(
-                                Icons.Default.Home,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        },
-                        title = stringResource(R.string.placeholder_detail_title),
-                        subtitle = stringResource(R.string.placeholder_detail_subtitle)
-                    )
-                }
-            )
-        ) {
-            val uiState by discoverViewModel.uiState.collectAsState()
+        entry<AppRoute.FavoriteAlbums>(metadata = homeListMetadata) {
+            val uiState by discoverViewModel.uiState.collectAsStateWithLifecycle()
             AlbumGrid(
                 albums = uiState.allFavoriteAlbums,
-                onAlbumClick = { albumId -> navigator.navigate(AppRoute.AlbumDetail(albumId)) },
+                onAlbumClick = { navigator.navigate(AppRoute.AlbumDetail(it)) },
                 isLoading = uiState.isLoading,
                 onRefresh = {
                     if (isEffectivelyOnline) discoverViewModel.refreshFavoriteAlbums()
@@ -242,22 +163,14 @@ fun AppNavDisplay(
         }
 
         entry<AppRoute.Library>(
-            metadata = ListDetailSceneStrategy.listPane(
-                detailPlaceholder = {
-                    PanePlaceholder(
-                        icon = {
-                            Icon(
-                                painterResource(R.drawable.ic_symbol_library_music),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        },
-                        title = stringResource(R.string.placeholder_detail_title),
-                        subtitle = stringResource(R.string.placeholder_detail_subtitle)
-                    )
-                }
-            )
+            metadata = listPaneMetadata(R.string.placeholder_detail_title, R.string.placeholder_detail_subtitle) {
+                Icon(
+                    painterResource(R.drawable.ic_symbol_library_music),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
         ) {
             LibraryScreen(
                 viewModel = libraryViewModel,
@@ -270,159 +183,105 @@ fun AppNavDisplay(
         }
 
         entry<AppRoute.Settings>(
-            metadata = ListDetailSceneStrategy.listPane(
-                detailPlaceholder = {
-                    PanePlaceholder(
-                        icon = {
-                            Icon(
-                                Icons.Default.Settings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        },
-                        title = stringResource(R.string.placeholder_settings_title),
-                        subtitle = stringResource(R.string.placeholder_settings_subtitle)
-                    )
-                }
-            )
+            metadata = listPaneMetadata(R.string.placeholder_settings_title, R.string.placeholder_settings_subtitle) {
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
         ) {
-            SettingsScreen(
-                onNavigate = { navigator.navigate(it) }
-            )
+            SettingsScreen(onNavigate = { navigator.navigate(it) })
         }
 
-        entry<AppRoute.SettingsServer>(metadata = ListDetailSceneStrategy.detailPane()) {
-            ServerSettings(
-                viewModel = serverSyncViewModel,
-                topBarState = topBarState,
-                isEffectivelyOnline = isEffectivelyOnline
-            )
+        val detailMetadata = ListDetailSceneStrategy.detailPane()
+        entry<AppRoute.SettingsServer>(metadata = detailMetadata) {
+            ServerSettings(viewModel = serverSyncViewModel, topBarState = topBarState, isEffectivelyOnline = isEffectivelyOnline)
         }
-
-        entry<AppRoute.SettingsPlayback>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: PlaybackBluetoothViewModel = hiltViewModel()
-            PlaybackSettings(
-                viewModel = viewModel,
-                topBarState = topBarState
-            )
+        entry<AppRoute.SettingsPlayback>(metadata = detailMetadata) {
+            PlaybackSettings(viewModel = hiltViewModel<PlaybackBluetoothViewModel>(), topBarState = topBarState)
         }
-
-        entry<AppRoute.SettingsAppearance>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: GeneralSettingsViewModel = hiltViewModel()
-            AppearanceSettings(
-                viewModel = viewModel,
-                topBarState = topBarState
-            )
+        entry<AppRoute.SettingsAppearance>(metadata = detailMetadata) {
+            AppearanceSettings(viewModel = hiltViewModel<GeneralSettingsViewModel>(), topBarState = topBarState)
         }
-
-        entry<AppRoute.StorageCacheSettings>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: StorageCacheViewModel = hiltViewModel()
+        entry<AppRoute.StorageCacheSettings>(metadata = detailMetadata) {
             StorageCacheSettings(
-                viewModel = viewModel,
+                viewModel = hiltViewModel<StorageCacheViewModel>(),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline
             )
         }
-
-        entry<AppRoute.DownloadManager>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: DownloadManagerViewModel = hiltViewModel()
+        entry<AppRoute.DownloadManager>(metadata = detailMetadata) {
             DownloadManagerScreen(
                 isVisible = downloadPageVisible,
                 topBarState = topBarState,
-                viewModel = viewModel
+                viewModel = hiltViewModel<DownloadManagerViewModel>()
             )
         }
-
-        entry<AppRoute.SettingsNetwork>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: GeneralSettingsViewModel = hiltViewModel()
-            NetworkSettings(
-                viewModel = viewModel,
-                topBarState = topBarState
-            )
+        entry<AppRoute.SettingsNetwork>(metadata = detailMetadata) {
+            NetworkSettings(viewModel = hiltViewModel<GeneralSettingsViewModel>(), topBarState = topBarState)
         }
-
-        entry<AppRoute.SettingsAdvanced>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: GeneralSettingsViewModel = hiltViewModel()
-            AdvancedSettings(
-                viewModel = viewModel,
-                topBarState = topBarState
-            )
+        entry<AppRoute.SettingsAdvanced>(metadata = detailMetadata) {
+            AdvancedSettings(viewModel = hiltViewModel<GeneralSettingsViewModel>(), topBarState = topBarState)
         }
-
-        entry<AppRoute.SettingsBluetooth>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: PlaybackBluetoothViewModel = hiltViewModel()
-            BluetoothSettings(
-                viewModel = viewModel,
-                topBarState = topBarState
-            )
+        entry<AppRoute.SettingsBluetooth>(metadata = detailMetadata) {
+            BluetoothSettings(viewModel = hiltViewModel<PlaybackBluetoothViewModel>(), topBarState = topBarState)
         }
-
-        entry<AppRoute.SettingsAbout>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val viewModel: GeneralSettingsViewModel = hiltViewModel()
+        entry<AppRoute.SettingsAbout>(metadata = detailMetadata) {
             AboutSettings(
-                viewModel = viewModel,
+                viewModel = hiltViewModel<GeneralSettingsViewModel>(),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline
             )
         }
-
-        entry<AppRoute.AlbumDetail>(metadata = ListDetailSceneStrategy.detailPane()) { route ->
-            val viewModel: AlbumDetailViewModel = hiltViewModel<AlbumDetailViewModel, AlbumDetailViewModel.Factory>(
-                key = "album_${route.albumId}",
-                creationCallback = { factory -> factory.create(route.albumId) }
-            )
+        entry<AppRoute.AlbumDetail>(metadata = detailMetadata) { route ->
             AlbumDetailScreen(
-                viewModel = viewModel,
+                viewModel = hiltViewModel<AlbumDetailViewModel, AlbumDetailViewModel.Factory>(
+                    key = "album_${route.albumId}",
+                    creationCallback = { it.create(route.albumId) }
+                ),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline,
                 isStreamingAllowed = isStreamingAllowed,
                 onBackClick = { navigator.goBack() }
             )
         }
-
-        entry<AppRoute.ArtistDetail>(metadata = ListDetailSceneStrategy.detailPane()) { route ->
-            val viewModel: ArtistDetailViewModel = hiltViewModel<ArtistDetailViewModel, ArtistDetailViewModel.Factory>(
-                key = "artist_${route.artistId}",
-                creationCallback = { factory -> factory.create(route.artistId) }
-            )
+        entry<AppRoute.ArtistDetail>(metadata = detailMetadata) { route ->
             ArtistDetailScreen(
-                viewModel = viewModel,
+                viewModel = hiltViewModel<ArtistDetailViewModel, ArtistDetailViewModel.Factory>(
+                    key = "artist_${route.artistId}",
+                    creationCallback = { it.create(route.artistId) }
+                ),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline,
                 onAlbumClick = { navigator.navigate(AppRoute.AlbumDetail(it)) },
                 onBackClick = { navigator.goBack() }
             )
         }
-
-        entry<AppRoute.PlaylistDetail>(metadata = ListDetailSceneStrategy.detailPane()) { route ->
-            val viewModel: PlaylistDetailViewModel = hiltViewModel<PlaylistDetailViewModel, PlaylistDetailViewModel.Factory>(
-                key = "playlist_${route.playlistId}",
-                creationCallback = { factory -> factory.create(route.playlistId) }
-            )
+        entry<AppRoute.PlaylistDetail>(metadata = detailMetadata) { route ->
             PlaylistDetailScreen(
-                viewModel = viewModel,
+                viewModel = hiltViewModel<PlaylistDetailViewModel, PlaylistDetailViewModel.Factory>(
+                    key = "playlist_${route.playlistId}",
+                    creationCallback = { it.create(route.playlistId) }
+                ),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline,
                 isStreamingAllowed = isStreamingAllowed,
                 onBackClick = { navigator.goBack() }
             )
         }
-
-        entry<AppRoute.PlaybackQueue>(metadata = ListDetailSceneStrategy.detailPane()) {
-            val playbackController = de.lwp2070809.speculonic.ui.composition.LocalPlaybackController.current
-            de.lwp2070809.speculonic.ui.screens.player.PlaybackQueuePane(
-                playbackController = playbackController
-            )
+        entry<AppRoute.PlaybackQueue>(metadata = detailMetadata) {
+            PlaybackQueuePane(playbackController = LocalPlaybackController.current)
         }
     }
 
-    val safeEntryProvider: (NavKey) -> androidx.navigation3.runtime.NavEntry<NavKey> = { key ->
+    val safeEntryProvider: (NavKey) -> NavEntry<NavKey> = { key ->
         try {
             entryProvider(key)
         } catch (e: Exception) {
             LogManager.w("AppNavDisplay: Route entry resolution failed for key=$key", e)
-            androidx.navigation3.runtime.NavEntry(key) { _ ->
+            NavEntry(key) { _ ->
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.route_not_found, key))
                 }
@@ -430,20 +289,42 @@ fun AppNavDisplay(
         }
     }
 
-    val isDualPane = directive.maxHorizontalPartitions > 1
-    androidx.compose.runtime.CompositionLocalProvider(de.lwp2070809.speculonic.ui.composition.LocalIsDualPane provides isDualPane) {
-        val entries = navigationState.toDecoratedEntries(entryProvider = safeEntryProvider)
+    CompositionLocalProvider(LocalIsDualPane provides (directive.maxHorizontalPartitions > 1)) {
         NavDisplay(
-            entries = entries,
+            entries = navigationState.toDecoratedEntries(entryProvider = safeEntryProvider),
             onBack = { navigator.goBack() },
             sceneStrategies = listOf(listDetailStrategy),
             modifier = modifier.fillMaxSize(),
-            transitionSpec = myTransitionSpec,
-            popTransitionSpec = myPopTransitionSpec,
-            predictivePopTransitionSpec = myPredictivePopTransitionSpec
+            transitionSpec = { slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.Start) },
+            popTransitionSpec = { slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.End) },
+            predictivePopTransitionSpec = { slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.End) }
         )
     }
 }
+
+private const val NAV_TRANSITION_DURATION_MS = 300
+
+private fun AnimatedContentTransitionScope<*>.slideFadeTransition(
+    direction: AnimatedContentTransitionScope.SlideDirection
+): ContentTransform = slideIntoContainer(towards = direction, animationSpec = tween(NAV_TRANSITION_DURATION_MS)) +
+    fadeIn(animationSpec = tween(NAV_TRANSITION_DURATION_MS)) togetherWith
+    slideOutOfContainer(towards = direction, animationSpec = tween(NAV_TRANSITION_DURATION_MS)) +
+    fadeOut(animationSpec = tween(NAV_TRANSITION_DURATION_MS))
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private fun listPaneMetadata(
+    @StringRes titleRes: Int,
+    @StringRes subtitleRes: Int,
+    icon: @Composable () -> Unit
+) = ListDetailSceneStrategy.listPane(
+    detailPlaceholder = {
+        PanePlaceholder(
+            icon = icon,
+            title = stringResource(titleRes),
+            subtitle = stringResource(subtitleRes)
+        )
+    }
+)
 
 @Composable
 private fun PanePlaceholder(

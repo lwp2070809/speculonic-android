@@ -13,6 +13,7 @@ import de.lwp2070809.speculonic.network.model.Artist
 import de.lwp2070809.speculonic.network.model.Playlist
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.util.LogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,154 +96,79 @@ class LibraryViewModel @Inject constructor(
         loadData()
     }
 
-    fun setSelectedTabIndex(index: Int) {
-        _uiState.update { it.copy(selectedTabIndex = index) }
-    }
+    fun setSelectedTabIndex(index: Int) = _uiState.update { it.copy(selectedTabIndex = index) }
 
-
-    
     fun loadData() {
         viewModelScope.launch {
-            if (!repository.isConfigured) return@launch
-            val hasLocalData = repository.hasLocalData()
-            
-            if (!hasLocalData) {
-                _uiState.update { it.copy(isLoading = true) }
-                
-                launch {
-                    try {
-                        repository.getPlaylists(forceRefresh = true)
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        LogManager.e("LibraryViewModel: Initial playlist fetch failed", e)
-                    } finally {
-                        _uiState.update { it.copy(isLoading = false) }
-                    }
-                }
-
-                launch {
-                    try {
-                        repository.getStarred(forceRefresh = true)
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        LogManager.e("LibraryViewModel: Initial starred fetch failed", e)
-                    }
+            if (!repository.isConfigured || repository.hasLocalData()) return@launch
+            _uiState.update { it.copy(isLoading = true) }
+            launch {
+                try {
+                    repository.getPlaylists(forceRefresh = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LogManager.e("LibraryViewModel: Initial playlist fetch failed", e)
+                } finally {
+                    _uiState.update { it.copy(isLoading = false) }
                 }
             }
-            
+            launchAction("Initial starred fetch") { repository.getStarred(forceRefresh = true) }
         }
     }
 
-    
-    fun refreshAlbums() {
+    private fun launchRefresh(tag: String, action: suspend () -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, error = null) }
             try {
-                
-                repository.refreshAlbumList(type = "alphabeticalByName", size = 2000)
+                action()
                 _uiState.update { it.copy(isRefreshing = false) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: refreshAlbums failed", e)
+                LogManager.e("LibraryViewModel: $tag failed", e)
                 _uiState.update { it.copy(isRefreshing = false, error = e.message) }
             }
         }
     }
 
-    
-    fun refreshArtists() {
+    private fun launchAction(tag: String, action: suspend () -> Unit) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, error = null) }
             try {
-                repository.refreshArtists()
-                _uiState.update { it.copy(isRefreshing = false) }
+                action()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: refreshArtists failed", e)
-                _uiState.update { it.copy(isRefreshing = false, error = e.message) }
+                LogManager.e("LibraryViewModel: $tag failed", e)
             }
         }
     }
 
-    
-    fun refreshQuickly() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, error = null) }
-            try {
-                repository.quickSync()
-                _uiState.update { it.copy(isRefreshing = false) }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: refreshQuickly failed", e)
-                _uiState.update { it.copy(isRefreshing = false, error = e.message) }
-            }
-        }
+    fun refreshAlbums() = launchRefresh("refreshAlbums") {
+        repository.refreshAlbumList(type = "alphabeticalByName", size = 2000)
     }
 
-    
-    fun refreshFavorites() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, error = null) }
-            try {
-                repository.getStarred(forceRefresh = true)
-                _uiState.update { it.copy(isRefreshing = false) }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: refreshFavorites failed", e)
-                _uiState.update { it.copy(isRefreshing = false, error = e.message) }
-            }
-        }
-    }
+    fun refreshArtists() = launchRefresh("refreshArtists") { repository.refreshArtists() }
 
-    
-    fun refreshPlaylists() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, error = null) }
-            try {
-                repository.getPlaylists(forceRefresh = true)
-                _uiState.update { it.copy(isRefreshing = false) }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: refreshPlaylists failed", e)
-                _uiState.update { it.copy(isRefreshing = false, error = e.message) }
-            }
-        }
-    }
+    fun refreshQuickly() = launchRefresh("refreshQuickly") { repository.quickSync() }
 
-    fun clearError() {
-        _uiState.update { it.copy(error = null) }
-    }
+    fun refreshFavorites() = launchRefresh("refreshFavorites") { repository.getStarred(forceRefresh = true) }
 
+    fun refreshPlaylists() = launchRefresh("refreshPlaylists") { repository.getPlaylists(forceRefresh = true) }
 
+    fun clearError() = _uiState.update { it.copy(error = null) }
 
-    fun createPlaylist(name: String) {
-        viewModelScope.launch {
-            try {
-                repository.createPlaylist(name)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: createPlaylist failed", e)
-            }
-        }
-    }
+    fun createPlaylist(name: String) = launchAction("createPlaylist") { repository.createPlaylist(name) }
 
-    fun deletePlaylist(id: String) {
-        viewModelScope.launch {
-            try {
-                repository.deletePlaylist(id)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                LogManager.e("LibraryViewModel: deletePlaylist failed", e)
-            }
-        }
-    }
+    fun deletePlaylist(id: String) = launchAction("deletePlaylist") { repository.deletePlaylist(id) }
 
     fun toggleStarSong(songId: String, star: Boolean, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val success = try {
                 repository.starSong(songId, star)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 LogManager.e("LibraryViewModel: toggleStarSong failed", e)
                 false
             }

@@ -9,6 +9,7 @@ import de.lwp2070809.speculonic.network.model.Playlist
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.network.model.ensureOk
 import de.lwp2070809.speculonic.util.LogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -17,10 +18,10 @@ import kotlinx.coroutines.sync.withLock
 class PlaylistRepository(
     private val api: SubsonicService,
     private val database: AppDatabase,
-    private val authManager: AuthManager,
-    private val entityMapper: EntityMapper
+    private val authManager: AuthManager
 ) {
     private val musicDao = database.musicDao()
+    private val mutex = Mutex()
 
     enum class PlaylistRemovalOutcome {
         REMOVED,
@@ -29,32 +30,22 @@ class PlaylistRepository(
         FAILED
     }
 
-    private val mutex = Mutex()
-    suspend fun getPlaylists(
-        forceRefresh: Boolean = false,
-        hasLocalData: Boolean,
-        skipInsert: Boolean = false
-    ): List<Playlist> {
+    suspend fun getPlaylists(forceRefresh: Boolean = false, hasLocalData: Boolean): List<Playlist> {
         val cached = musicDao.getPlaylists()
         val shouldRefresh = forceRefresh || (cached.isEmpty() && !hasLocalData)
         if (!shouldRefresh && cached.isNotEmpty()) {
-            return cached.map { entityMapper.toPlaylist(it) }
+            return cached.map(EntityMapper::toPlaylist)
         }
 
         val (u, t, s) = authManager.getAuthParams(forceRefresh = forceRefresh)
         return try {
             val response = api.getPlaylists(u, t, s)
             response.response.ensureOk()
-            val list = response.response.playlists?.playlist ?: emptyList()
-            if (skipInsert) {
-                list.sortedBy { it.name }
-            } else {
-                persistSyncedPlaylists(list, cached)
-            }
+            persistSyncedPlaylists(response.response.playlists?.playlist ?: emptyList(), cached)
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             if (forceRefresh) throw e
-            cached.map { entityMapper.toPlaylist(it) }
+            cached.map(EntityMapper::toPlaylist)
         }
     }
 
@@ -65,59 +56,23 @@ class PlaylistRepository(
         if (list.isNotEmpty()) {
             val cachedMap = cached.associateBy { it.id }
             list.chunked(BATCH_CHUNK_SIZE).forEach { chunk ->
-                musicDao.insertPlaylists(chunk.map { toPlaylistEntity(it, cachedMap[it.id]) })
+                musicDao.insertPlaylists(chunk.map { EntityMapper.playlistToEntity(it, cachedMap[it.id]) })
             }
         }
         val serverIds = list.map { it.id }
-        if (serverIds.isEmpty()) {
-            musicDao.clearAllPlaylists()
-        } else {
-            musicDao.deletePlaylistsNotIn(serverIds)
-        }
-        return musicDao.getPlaylists().map { entityMapper.toPlaylist(it) }
+        if (serverIds.isEmpty()) musicDao.clearAllPlaylists() else musicDao.deletePlaylistsNotIn(serverIds)
+        return musicDao.getPlaylists().map(EntityMapper::toPlaylist)
     }
 
-    private fun toPlaylistEntity(playlist: Playlist, local: PlaylistEntity?): PlaylistEntity {
-        val serverCount = playlist.songCount ?: 0
-        val finalCount = if (serverCount == 0 && local != null && local.songCount > 0) {
-            local.songCount
-        } else {
-            serverCount
-        }
-        return PlaylistEntity(
-            id = playlist.id,
-            name = playlist.name,
-            comment = playlist.comment,
-            owner = playlist.owner,
-            `public` = playlist.public ?: false,
-            songCount = finalCount,
-            duration = playlist.duration?.toLong() ?: 0L,
-            coverArt = playlist.coverArt,
-            pinned = local?.pinned ?: false
-        )
-    }
-
-    suspend fun getPlaylist(
-        id: String, 
-        forceRefresh: Boolean = false,
-        skipInsert: Boolean = false
-    ): List<Song> {
+    suspend fun getPlaylist(id: String, forceRefresh: Boolean = false): List<Song> {
         val cached = musicDao.getSongsByPlaylist(id)
-        val shouldRefresh = forceRefresh || cached.isEmpty()
-
-        if (!shouldRefresh) {
-            return cached.map { entityMapper.toSong(it) }
+        if (!forceRefresh && cached.isNotEmpty()) {
+            return cached.map(EntityMapper::toSong)
         }
-
         return try {
-            val playlistInfo = fetchRemotePlaylist(id, forceRefresh)
-            if (skipInsert) {
-                buildPlaylistSongEntities(playlistInfo.entry).map { entityMapper.toSong(it) }
-            } else {
-                persistRemotePlaylist(id, playlistInfo)
-            }
+            persistRemotePlaylist(id, fetchRemotePlaylist(id, forceRefresh))
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             if (e is PlaylistNotFoundException) {
                 LogManager.w("PlaylistRepository: playlist id=$id not found on server (cleaned locally)")
             } else {
@@ -127,27 +82,23 @@ class PlaylistRepository(
         }
     }
 
-    private suspend fun persistRemotePlaylist(
-        id: String,
-        playlistInfo: Playlist
-    ): List<Song> = database.withTransaction {
-        val finalPlaylistEntity = buildPlaylistEntity(id, playlistInfo)
-        val entities = buildPlaylistSongEntities(playlistInfo.entry)
-        val refs = playlistInfo.entry.mapIndexed { index, song ->
-            PlaylistSongCrossRef(playlistId = id, songId = song.id, order = index)
+    private suspend fun persistRemotePlaylist(id: String, playlistInfo: Playlist): List<Song> =
+        database.withTransaction {
+            val finalPlaylistEntity = EntityMapper.playlistToEntity(
+                playlist = playlistInfo,
+                local = musicDao.getPlaylistById(id),
+                songCountOverride = playlistInfo.entry.size
+            )
+            // getPlaylist 条目可能省略 starred，取消收藏仅以权威 getStarred2 同步为准
+            val entities = EntityMapper.mergeSongsPreservingLocal(playlistInfo.entry, musicDao)
+            val refs = playlistInfo.entry.mapIndexed { index, song ->
+                PlaylistSongCrossRef(playlistId = id, songId = song.id, order = index)
+            }
+            musicDao.syncPlaylistWithSongs(playlist = finalPlaylistEntity, songs = entities, refs = refs)
+            entities.map(EntityMapper::toSong)
         }
-        musicDao.syncPlaylistWithSongs(
-            playlist = finalPlaylistEntity,
-            songs = entities,
-            refs = refs
-        )
-        entities.map { entityMapper.toSong(it) }
-    }
 
-    private suspend fun fetchRemotePlaylist(
-        id: String,
-        forceRefresh: Boolean
-    ): de.lwp2070809.speculonic.network.model.Playlist {
+    private suspend fun fetchRemotePlaylist(id: String, forceRefresh: Boolean): Playlist {
         val (u, t, s) = authManager.getAuthParams(forceRefresh = forceRefresh)
         val response = api.getPlaylist(id, u, t, s)
         if (response.response.status != "ok") {
@@ -161,76 +112,23 @@ class PlaylistRepository(
         return response.response.playlist ?: error("Playlist data is missing in server response")
     }
 
-    private suspend fun buildPlaylistEntity(
-        id: String,
-        playlistInfo: de.lwp2070809.speculonic.network.model.Playlist
-    ): PlaylistEntity {
-        val currentPlaylist = musicDao.getPlaylistById(id)
-        return if (currentPlaylist != null) {
-            currentPlaylist.copy(
-                name = playlistInfo.name,
-                comment = playlistInfo.comment,
-                owner = playlistInfo.owner,
-                `public` = playlistInfo.public ?: false,
-                songCount = playlistInfo.entry.size,
-                duration = playlistInfo.duration?.toLong() ?: 0L,
-                coverArt = playlistInfo.coverArt,
-                lastUpdated = System.currentTimeMillis()
-            )
-        } else {
-            PlaylistEntity(
-                id = playlistInfo.id,
-                name = playlistInfo.name,
-                comment = playlistInfo.comment,
-                owner = playlistInfo.owner,
-                `public` = playlistInfo.public ?: false,
-                songCount = playlistInfo.entry.size,
-                duration = playlistInfo.duration?.toLong() ?: 0L,
-                coverArt = playlistInfo.coverArt,
-                pinned = false,
-                lastUpdated = System.currentTimeMillis()
-            )
-        }
-    }
+    fun getPlaylistsFlow(): Flow<List<Playlist>> =
+        musicDao.getPlaylistsFlow().map { it.map(EntityMapper::toPlaylist) }
 
-    private suspend fun buildPlaylistSongEntities(list: List<Song>): List<de.lwp2070809.speculonic.data.db.entities.SongEntity> {
-        val songIds = list.map { it.id }
-        val existingSongsMap = if (songIds.isNotEmpty()) {
-            songIds.chunked(BATCH_CHUNK_SIZE)
-                .flatMap { musicDao.getSongsByIds(it) }
-                .associateBy { it.id }
-        } else {
-            emptyMap()
-        }
+    fun getPinnedPlaylistsFlow(): Flow<List<Playlist>> =
+        musicDao.getPinnedPlaylistsFlow().map { it.map(EntityMapper::toPlaylist) }
 
-        return list.map { song ->
-            toPlaylistSongEntity(song, existingSongsMap[song.id], entityMapper)
-        }
-    }
+    fun getPlaylistByIdFlow(id: String): Flow<Playlist?> =
+        musicDao.getPlaylistByIdFlow(id).map { it?.let(EntityMapper::toPlaylist) }
 
-    fun getPlaylistsFlow(): Flow<List<Playlist>> {
-        return musicDao.getPlaylistsFlow().map { list -> list.map { entityMapper.toPlaylist(it) } }
-    }
+    suspend fun getCachedPlaylist(id: String): Playlist? =
+        musicDao.getPlaylistById(id)?.let(EntityMapper::toPlaylist)
 
-    fun getPinnedPlaylistsFlow(): Flow<List<Playlist>> {
-        return musicDao.getPinnedPlaylistsFlow().map { list -> list.map { entityMapper.toPlaylist(it) } }
-    }
+    suspend fun getCachedPlaylistSongs(id: String): List<Song> =
+        musicDao.getSongsByPlaylist(id).map(EntityMapper::toSong)
 
-    fun getPlaylistByIdFlow(id: String): Flow<Playlist?> {
-        return musicDao.getPlaylistByIdFlow(id).map { it?.let { entityMapper.toPlaylist(it) } }
-    }
-
-    suspend fun getCachedPlaylist(id: String): Playlist? {
-        return musicDao.getPlaylistById(id)?.let { entityMapper.toPlaylist(it) }
-    }
-
-    suspend fun getCachedPlaylistSongs(id: String): List<Song> {
-        return musicDao.getSongsByPlaylist(id).map { entityMapper.toSong(it) }
-    }
-
-    suspend fun togglePlaylistPinned(playlistId: String, pinned: Boolean) {
+    suspend fun togglePlaylistPinned(playlistId: String, pinned: Boolean) =
         musicDao.updatePlaylistPinned(playlistId, pinned)
-    }
 
     suspend fun createPlaylist(name: String, songIds: List<String>? = null, hasLocalData: Boolean): Boolean {
         val safeName = name.trim().take(100).replace(Regex("[\\p{Cntrl}]"), "")
@@ -242,25 +140,14 @@ class PlaylistRepository(
             if (success) {
                 val playlist = response.response.playlist
                 if (playlist != null) {
-                    val entity = de.lwp2070809.speculonic.data.db.entities.PlaylistEntity(
-                        id = playlist.id,
-                        name = playlist.name,
-                        comment = playlist.comment,
-                        owner = playlist.owner,
-                        `public` = playlist.public ?: false,
-                        songCount = playlist.songCount ?: 0,
-                        duration = playlist.duration?.toLong() ?: 0L,
-                        coverArt = playlist.coverArt,
-                        pinned = false
-                    )
-                    musicDao.insertPlaylists(listOf(entity))
+                    musicDao.insertPlaylists(listOf(EntityMapper.playlistToEntity(playlist)))
                 } else {
                     getPlaylists(forceRefresh = true, hasLocalData = hasLocalData)
                 }
             }
             success
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -270,12 +157,10 @@ class PlaylistRepository(
         return try {
             val response = api.deletePlaylist(id, u, t, s)
             val success = response.response.status == "ok"
-            if (success) {
-                musicDao.deletePlaylistWithSongs(id)
-            }
+            if (success) musicDao.deletePlaylistWithSongs(id)
             success
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -291,7 +176,7 @@ class PlaylistRepository(
             }
             success
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -325,7 +210,7 @@ class PlaylistRepository(
             LogManager.w("PlaylistRepository: playlist id=$playlistId not found during removal", e)
             PlaylistRemovalOutcome.NOT_FOUND
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             LogManager.e("PlaylistRepository: removeFromPlaylist failed for id=$playlistId", e)
             PlaylistRemovalOutcome.FAILED
         }
@@ -346,28 +231,6 @@ class PlaylistRepository(
                 selectedSongs.indices.all { selectedSongs[it].id == currentSongs[it].id }
             ) return index
             return currentSongs.indices.singleOrNull { currentSongs[it].id == songId }
-        }
-
-        internal fun toPlaylistSongEntity(
-            song: Song,
-            local: de.lwp2070809.speculonic.data.db.entities.SongEntity?,
-            entityMapper: EntityMapper = EntityMapper
-        ): de.lwp2070809.speculonic.data.db.entities.SongEntity {
-            // getPlaylist 条目可能省略 starred，取消收藏仅以权威 getStarred2 同步为准
-            val isStarred = song.starred != null || local?.starred == true
-            val lastUpdated = if (isStarred && local?.starred != true) null else local?.lastUpdated
-            return entityMapper.songToEntity(
-                song = song,
-                overrides = SongEntityOverrides(
-                    albumId = song.albumId ?: local?.albumId,
-                    artistId = song.artistId ?: local?.artistId,
-                    localUri = local?.localUri,
-                    isCached = local?.isFullyCached ?: false,
-                    isTranscoded = local?.isTranscoded ?: false,
-                    isStarred = isStarred,
-                    lastUpdated = lastUpdated
-                )
-            )
         }
     }
 }

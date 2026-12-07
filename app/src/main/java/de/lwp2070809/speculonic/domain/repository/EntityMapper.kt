@@ -1,14 +1,20 @@
 package de.lwp2070809.speculonic.domain.repository
 
+import de.lwp2070809.speculonic.data.db.dao.MusicDao
 import de.lwp2070809.speculonic.data.db.entities.AlbumEntity
+import de.lwp2070809.speculonic.data.db.entities.ArtistEntity
 import de.lwp2070809.speculonic.data.db.entities.PlaylistEntity
 import de.lwp2070809.speculonic.data.db.entities.SongEntity
 import de.lwp2070809.speculonic.data.db.entities.SongMetadata
 import de.lwp2070809.speculonic.network.model.Album
+import de.lwp2070809.speculonic.network.model.Artist
 import de.lwp2070809.speculonic.network.model.DiscTitle
 import de.lwp2070809.speculonic.network.model.Playlist
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.util.LogManager
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -26,6 +32,9 @@ data class SongEntityOverrides(
     val lastUpdated: Long? = null
 )
 
+internal fun <T, R> Flow<List<T>>.mapItemsDistinct(transform: (T) -> R): Flow<List<R>> =
+    map { list -> list.map(transform) }.distinctUntilChanged()
+
 object EntityMapper {
     private val isoFormatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
     private val json = Json {
@@ -33,6 +42,17 @@ object EntityMapper {
         isLenient = true
         encodeDefaults = true
     }
+
+    fun toArtist(entity: ArtistEntity): Artist =
+        Artist(id = entity.id, name = entity.name, coverArt = entity.coverArt, albumCount = entity.albumCount)
+
+    fun artistToEntity(artist: Artist, fallbackAlbumCount: Int = 0): ArtistEntity =
+        ArtistEntity(
+            id = artist.id,
+            name = artist.name,
+            coverArt = artist.coverArt,
+            albumCount = artist.albumCount ?: fallbackAlbumCount
+        )
 
     fun songToEntity(
         song: Song,
@@ -82,33 +102,61 @@ object EntityMapper {
             )
         )
 
-    fun toSong(entity: SongEntity): Song {
-        return Song(
-            id = entity.id,
-            title = entity.title,
-            album = entity.album,
-            artist = entity.artist,
-            albumId = entity.albumId,
-            artistId = entity.artistId,
-            track = entity.track,
-            discNumber = entity.discNumber,
-            year = entity.year,
-            genre = entity.genre,
-            coverArt = entity.coverArt,
-            size = entity.size,
-            suffix = entity.suffix,
-            contentType = entity.contentType,
-            duration = entity.duration,
-            bitRate = entity.bitRate,
-            path = entity.path,
-            md5 = entity.md5,
-            isVideo = entity.isVideo,
-            starred = if (entity.starred) formatIsoTime(entity.lastUpdated) else null,
-            localUri = entity.localUri,
-            isFullyCached = entity.isFullyCached,
-            isTranscoded = entity.isTranscoded
-        )
+    internal suspend fun mergeSongsPreservingLocal(
+        songs: List<Song>,
+        musicDao: MusicDao,
+        albumIdOverride: String? = null,
+        forceStarred: Boolean = false
+    ): List<SongEntity> {
+        if (songs.isEmpty()) return emptyList()
+        val existingMap = songs.map { it.id }
+            .chunked(500)
+            .flatMap { musicDao.getSongsByIds(it) }
+            .associateBy { it.id }
+        return songs.map { song ->
+            val local = existingMap[song.id]
+            val isStarred = forceStarred || song.starred != null || local?.starred == true
+            val lastUpdated = if (isStarred && local?.starred != true) null else local?.lastUpdated
+            songToEntity(
+                song = song,
+                overrides = SongEntityOverrides(
+                    albumId = albumIdOverride ?: song.albumId ?: local?.albumId,
+                    artistId = song.artistId ?: local?.artistId,
+                    localUri = local?.localUri,
+                    isCached = local?.isFullyCached ?: false,
+                    isTranscoded = local?.isTranscoded ?: false,
+                    isStarred = isStarred,
+                    lastUpdated = lastUpdated
+                )
+            )
+        }
     }
+
+    fun toSong(entity: SongEntity): Song = Song(
+        id = entity.id,
+        title = entity.title,
+        album = entity.album,
+        artist = entity.artist,
+        albumId = entity.albumId,
+        artistId = entity.artistId,
+        track = entity.track,
+        discNumber = entity.discNumber,
+        year = entity.year,
+        genre = entity.genre,
+        coverArt = entity.coverArt,
+        size = entity.size,
+        suffix = entity.suffix,
+        contentType = entity.contentType,
+        duration = entity.duration,
+        bitRate = entity.bitRate,
+        path = entity.path,
+        md5 = entity.md5,
+        isVideo = entity.isVideo,
+        starred = if (entity.starred) formatIsoTime(entity.lastUpdated) else null,
+        localUri = entity.localUri,
+        isFullyCached = entity.isFullyCached,
+        isTranscoded = entity.isTranscoded
+    )
 
     fun albumToEntity(album: Album, existing: AlbumEntity? = null, isStarred: Boolean? = null): AlbumEntity {
         require(album.id.isNotBlank()) { "Album ID cannot be blank" }
@@ -169,37 +217,51 @@ object EntityMapper {
         )
     }
 
-    private fun parseIsoTime(isoString: String): Long? {
-        return try {
-            OffsetDateTime.parse(isoString, isoFormatter).toInstant().toEpochMilli()
-        } catch (e: Exception) {
-            LogManager.w("EntityMapper: Failed to parse ISO timestamp: $isoString", e)
-            null
-        }
-    }
-
-    private fun formatIsoTime(millis: Long): String {
-        return try {
-            val odt = OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
-            odt.format(isoFormatter)
-        } catch (e: Exception) {
-            LogManager.w("EntityMapper: Failed to format timestamp: $millis", e)
-            "true"
-        }
-    }
-
-
-    fun toPlaylist(entity: PlaylistEntity): Playlist {
-        return Playlist(
-            id = entity.id,
-            name = entity.name,
-            comment = entity.comment,
-            owner = entity.owner,
-            `public` = entity.`public`,
-            songCount = entity.songCount,
-            duration = entity.duration.toInt(),
-            coverArt = entity.coverArt,
-            pinned = entity.pinned
+    fun playlistToEntity(
+        playlist: Playlist,
+        local: PlaylistEntity? = null,
+        songCountOverride: Int? = null
+    ): PlaylistEntity {
+        val serverCount = songCountOverride ?: playlist.songCount ?: 0
+        val useLocalCount = songCountOverride == null && serverCount == 0 && (local?.songCount ?: 0) > 0
+        val finalCount = if (useLocalCount) local!!.songCount else serverCount
+        return PlaylistEntity(
+            id = local?.id ?: playlist.id,
+            name = playlist.name,
+            comment = playlist.comment,
+            owner = playlist.owner,
+            `public` = playlist.public ?: false,
+            songCount = finalCount,
+            duration = playlist.duration?.toLong() ?: 0L,
+            coverArt = playlist.coverArt,
+            pinned = local?.pinned ?: false,
+            lastUpdated = System.currentTimeMillis()
         )
+    }
+
+    fun toPlaylist(entity: PlaylistEntity): Playlist = Playlist(
+        id = entity.id,
+        name = entity.name,
+        comment = entity.comment,
+        owner = entity.owner,
+        `public` = entity.`public`,
+        songCount = entity.songCount,
+        duration = entity.duration.toInt(),
+        coverArt = entity.coverArt,
+        pinned = entity.pinned
+    )
+
+    private fun parseIsoTime(isoString: String): Long? = try {
+        OffsetDateTime.parse(isoString, isoFormatter).toInstant().toEpochMilli()
+    } catch (e: Exception) {
+        LogManager.w("EntityMapper: Failed to parse ISO timestamp: $isoString", e)
+        null
+    }
+
+    private fun formatIsoTime(millis: Long): String = try {
+        OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC).format(isoFormatter)
+    } catch (e: Exception) {
+        LogManager.w("EntityMapper: Failed to format timestamp: $millis", e)
+        "true"
     }
 }

@@ -1,13 +1,13 @@
 package de.lwp2070809.speculonic.ui.screens.settings
 
+import android.Manifest
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -23,7 +23,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,169 +31,123 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.openAppSettings
+import de.lwp2070809.speculonic.ui.components.ConfirmDialog
 import de.lwp2070809.speculonic.ui.components.TopBarState
-import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.screens.settings.components.BindSettingsTopBar
+import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsPageColumn
+import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsSectionHeader
+import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsSwitchItem
 
 @Composable
 fun BluetoothSettings(viewModel: PlaybackBluetoothViewModel, topBarState: TopBarState) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val title = stringResource(R.string.bluetooth_audio)
     var showBluetoothNamesDialog by rememberSaveable { mutableStateOf(false) }
-
-    BindSettingsTopBar(topBarState = topBarState, title = title)
-    
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = context as? androidx.activity.ComponentActivity
     var showBluetoothRationaleDialog by rememberSaveable { mutableStateOf(false) }
     var showBluetoothSettingsDialog by rememberSaveable { mutableStateOf(false) }
+    BindSettingsTopBar(topBarState = topBarState, title = stringResource(R.string.bluetooth_audio))
 
+    val context = LocalContext.current
+    val activity = context as? ComponentActivity
     val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         viewModel.onBluetoothPermissionResult(isGranted)
         if (!isGranted) {
-            val shouldShowRationale = activity?.shouldShowRequestPermissionRationale(android.Manifest.permission.BLUETOOTH_CONNECT) == true
-            if (shouldShowRationale) {
-                showBluetoothRationaleDialog = true
-            } else {
-                showBluetoothSettingsDialog = true
-            }
+            val shouldShowRationale = activity?.shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT) == true
+            if (shouldShowRationale) showBluetoothRationaleDialog = true else showBluetoothSettingsDialog = true
         }
     }
 
     LaunchedEffect(uiState.showBluetoothPermissionRequest) {
         if (uiState.showBluetoothPermissionRequest) {
-            bluetoothPermissionLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+            viewModel.consumeBluetoothPermissionRequest()
+            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(top = SettingsConstants.PAGE_PADDING, bottom = SettingsConstants.PAGE_PADDING + LocalMiniPlayerBottomInset.current)
-    ) {
-        Text(
+    SettingsPageColumn {
+        SettingsSectionHeader(
             text = stringResource(R.string.bluetooth_car_audio),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = SettingsConstants.PAGE_PADDING, vertical = SettingsConstants.SPACER_HEIGHT_MEDIUM)
+            style = MaterialTheme.typography.labelLarge
         )
-        ListItem(
-            supportingContent = { Text(stringResource(R.string.identify_car_bluetooth_description)) },
-            trailingContent = {
-                Switch(
-                    checked = uiState.carBluetoothEnabled,
-                    onCheckedChange = { viewModel.updateCarBluetoothEnabled(it) }
-                )
-            }
-        ) { Text(stringResource(R.string.identify_car_bluetooth)) }
+        SettingsSwitchItem(
+            title = stringResource(R.string.identify_car_bluetooth),
+            description = stringResource(R.string.identify_car_bluetooth_description),
+            checked = uiState.carBluetoothEnabled,
+            onCheckedChange = viewModel::updateCarBluetoothEnabled
+        )
         ListItem(
             modifier = Modifier
                 .clickable(enabled = uiState.carBluetoothEnabled) { showBluetoothNamesDialog = true }
                 .alpha(if (uiState.carBluetoothEnabled) 1f else 0.38f),
             supportingContent = { Text(stringResource(R.string.bluetooth_car_device_names_description)) }
         ) { Text(stringResource(R.string.bluetooth_car_device_names)) }
-        
-        ListItem(
-            modifier = Modifier.alpha(if (uiState.carBluetoothEnabled) 1f else 0.38f),
-            supportingContent = { Text(stringResource(R.string.sync_playback_state_description)) },
-            trailingContent = {
-                Switch(
-                    enabled = uiState.carBluetoothEnabled,
-                    checked = uiState.syncPlaybackState,
-                    onCheckedChange = { viewModel.updateSyncPlaybackState(it) }
-                )
-            }
-        ) { Text(stringResource(R.string.sync_playback_state)) }
-        ListItem(
-            modifier = Modifier.alpha(if (uiState.carBluetoothEnabled) 1f else 0.38f),
-            supportingContent = { Text(stringResource(R.string.bluetooth_lyrics_description)) },
-            trailingContent = {
-                Switch(
-                    enabled = uiState.carBluetoothEnabled,
-                    checked = uiState.bluetoothLyricsEnabled,
-                    onCheckedChange = { viewModel.updateBluetoothLyricsEnabled(it) }
-                )
-            }
-        ) { Text(stringResource(R.string.bluetooth_lyrics)) }
-        
-        val showProgressBarEnabled = uiState.carBluetoothEnabled && uiState.bluetoothLyricsEnabled
-        ListItem(
-            modifier = Modifier
-                .padding(start = SettingsConstants.SUB_ITEM_PADDING)
-                .alpha(if (showProgressBarEnabled) 1f else 0.38f),
-            supportingContent = { Text(stringResource(R.string.bluetooth_lyrics_hide_progress_bar_description)) },
-            trailingContent = {
-                Switch(
-                    enabled = showProgressBarEnabled,
-                    checked = uiState.bluetoothLyricsHideProgressBar,
-                    onCheckedChange = { viewModel.updateBluetoothLyricsHideProgressBar(it) }
-                )
-            }
-        ) { Text(stringResource(R.string.bluetooth_lyrics_hide_progress_bar)) }
+
+        SettingsSwitchItem(
+            title = stringResource(R.string.sync_playback_state),
+            description = stringResource(R.string.sync_playback_state_description),
+            checked = uiState.syncPlaybackState,
+            enabled = uiState.carBluetoothEnabled,
+            onCheckedChange = viewModel::updateSyncPlaybackState
+        )
+        SettingsSwitchItem(
+            title = stringResource(R.string.bluetooth_lyrics),
+            description = stringResource(R.string.bluetooth_lyrics_description),
+            checked = uiState.bluetoothLyricsEnabled,
+            enabled = uiState.carBluetoothEnabled,
+            onCheckedChange = viewModel::updateBluetoothLyricsEnabled
+        )
+        SettingsSwitchItem(
+            title = stringResource(R.string.bluetooth_lyrics_hide_progress_bar),
+            description = stringResource(R.string.bluetooth_lyrics_hide_progress_bar_description),
+            checked = uiState.bluetoothLyricsHideProgressBar,
+            enabled = uiState.carBluetoothEnabled && uiState.bluetoothLyricsEnabled,
+            isSubItem = true,
+            onCheckedChange = viewModel::updateBluetoothLyricsHideProgressBar
+        )
     }
 
     if (showBluetoothNamesDialog) {
         BluetoothNamesDialog(
             names = uiState.bluetoothCarDeviceNames,
             onDismiss = { showBluetoothNamesDialog = false },
-            onAdd = { viewModel.addBluetoothCarDeviceName(it) },
-            onRemove = { viewModel.removeBluetoothCarDeviceName(it) }
+            onAdd = viewModel::addBluetoothCarDeviceName,
+            onRemove = viewModel::removeBluetoothCarDeviceName
         )
     }
 
     if (showBluetoothRationaleDialog) {
-        AlertDialog(
-            onDismissRequest = { showBluetoothRationaleDialog = false },
-            title = { Text(stringResource(R.string.permission_bluetooth_title)) },
-            text = { Text(stringResource(R.string.permission_bluetooth_rationale)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showBluetoothRationaleDialog = false
-                    bluetoothPermissionLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
-                }) {
-                    Text(stringResource(R.string.action_grant))
-                }
+        ConfirmDialog(
+            title = stringResource(R.string.permission_bluetooth_title),
+            message = stringResource(R.string.permission_bluetooth_rationale),
+            confirmText = stringResource(R.string.action_grant),
+            onConfirm = {
+                showBluetoothRationaleDialog = false
+                bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
             },
-            dismissButton = {
-                TextButton(onClick = { showBluetoothRationaleDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
+            onDismiss = { showBluetoothRationaleDialog = false }
         )
     }
 
     if (showBluetoothSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showBluetoothSettingsDialog = false },
-            title = { Text(stringResource(R.string.permission_bluetooth_title)) },
-            text = { Text(stringResource(R.string.permission_bluetooth_settings_guide)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showBluetoothSettingsDialog = false
-                    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = android.net.Uri.fromParts("package", context.packageName, null)
-                    }
-                    context.startActivity(intent)
-                }) {
-                    Text(stringResource(R.string.action_go_to_settings))
-                }
+        ConfirmDialog(
+            title = stringResource(R.string.permission_bluetooth_title),
+            message = stringResource(R.string.permission_bluetooth_settings_guide),
+            confirmText = stringResource(R.string.action_go_to_settings),
+            onConfirm = {
+                showBluetoothSettingsDialog = false
+                context.openAppSettings()
             },
-            dismissButton = {
-                TextButton(onClick = { showBluetoothSettingsDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
+            onDismiss = { showBluetoothSettingsDialog = false }
         )
     }
 }
@@ -217,7 +170,6 @@ fun BluetoothNamesDialog(
                     text = stringResource(R.string.bluetooth_car_device_names_description),
                     style = MaterialTheme.typography.bodySmall
                 )
-                
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
@@ -230,9 +182,7 @@ fun BluetoothNamesDialog(
                                 onAdd(newName)
                                 newName = ""
                             }
-                        }) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                        }
+                        }) { Icon(Icons.Default.Add, contentDescription = null) }
                     },
                     singleLine = true
                 )
@@ -258,10 +208,6 @@ fun BluetoothNamesDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
-            }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
     )
 }

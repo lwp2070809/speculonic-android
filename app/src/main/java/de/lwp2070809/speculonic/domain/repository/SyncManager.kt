@@ -58,7 +58,6 @@ class SyncManager(
     private val musicDao: MusicDao,
     private val authManager: AuthManager,
     private val pref: PreferencesManager,
-    entityMapper: EntityMapper,
     private val onSongsRemoved: suspend (List<SongCleanupTarget>) -> Unit = {},
     private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
 ) {
@@ -73,14 +72,12 @@ class SyncManager(
         api = api,
         musicDao = musicDao,
         authManager = authManager,
-        entityMapper = entityMapper,
         runInTransaction = runInTransaction
     )
 
     private val search3Executor = Search3SyncExecutor(
         api = api,
         musicDao = musicDao,
-        entityMapper = entityMapper,
         albumListHelper = albumListHelper,
         json = json,
         runInTransaction = runInTransaction
@@ -91,7 +88,6 @@ class SyncManager(
         musicDao = musicDao,
         authManager = authManager,
         pref = pref,
-        entityMapper = entityMapper,
         albumListHelper = albumListHelper,
         runInTransaction = runInTransaction
     )
@@ -179,13 +175,15 @@ class SyncManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runCatching {
-                musicDao.clearSyncTempIds()
-                musicDao.repairAndCount()
-            }.onFailure { cleanupEx ->
-                LogManager.e("SyncManager: cleanup/repair failed during sync error handling", cleanupEx)
+            withContext(NonCancellable) {
+                try {
+                    musicDao.clearSyncTempIds()
+                    musicDao.repairAndCount()
+                } catch (cleanupEx: Exception) {
+                    LogManager.e("SyncManager: cleanup/repair failed during sync error handling", cleanupEx)
+                }
+                pref.saveSyncError(e.message ?: e.toString())
             }
-            pref.saveSyncError(e.message ?: e.toString())
             throw e
         } finally {
             if (!options.keepSyncingState) resetSyncProgress()

@@ -1,8 +1,7 @@
 package de.lwp2070809.speculonic.ui.components
 
-import de.lwp2070809.speculonic.R
-
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -23,81 +21,59 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.PlaylistAddResult
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.buildRequest
 import de.lwp2070809.speculonic.util.FormatUtils
+import de.lwp2070809.speculonic.util.MediaFormatUtils
 
 /**
  * 在列表父级作用域中缓存并记忆常用的歌曲列表项文本，实现整表复用。
  */
 @Composable
 fun rememberSongListItemStrings(): SongListItemStrings {
-    val successMsg = stringResource(R.string.add_to_playlist_success)
-    val existsMsg = stringResource(R.string.song_already_in_playlist)
-    val errorMsg = stringResource(R.string.add_to_playlist_error)
-    val cdDownloaded = stringResource(R.string.cd_downloaded)
-    val cdStar = stringResource(R.string.cd_star)
-    val moreOptions = stringResource(R.string.more_options)
-    val download = stringResource(R.string.download)
-    val removeDownload = stringResource(R.string.remove_download)
-    val songDetails = stringResource(R.string.song_details)
-    val addToPlaylist = stringResource(R.string.add_to_playlist)
-    val removeFromPlaylist = stringResource(R.string.remove_from_playlist)
-    val incompatibleDownloadedTemplate = stringResource(R.string.incompatible_downloaded_hint)
-    val unsupportedFormatTemplate = stringResource(R.string.unsupported_format_hint)
-
-    return remember(
-        successMsg,
-        existsMsg,
-        errorMsg,
-        cdDownloaded,
-        cdStar,
-        moreOptions,
-        download,
-        removeDownload,
-        songDetails,
-        addToPlaylist,
-        removeFromPlaylist,
-        incompatibleDownloadedTemplate,
-        unsupportedFormatTemplate
-    ) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(context, configuration) {
         SongListItemStrings(
-            successMsg = successMsg,
-            existsMsg = existsMsg,
-            errorMsg = errorMsg,
-            cdDownloaded = cdDownloaded,
-            cdStar = cdStar,
-            moreOptions = moreOptions,
-            download = download,
-            removeDownload = removeDownload,
-            songDetails = songDetails,
-            addToPlaylist = addToPlaylist,
-            removeFromPlaylist = removeFromPlaylist,
-            incompatibleDownloadedTemplate = incompatibleDownloadedTemplate,
-            unsupportedFormatTemplate = unsupportedFormatTemplate
+            successMsg = context.getString(R.string.add_to_playlist_success),
+            existsMsg = context.getString(R.string.song_already_in_playlist),
+            errorMsg = context.getString(R.string.add_to_playlist_error),
+            cdDownloaded = context.getString(R.string.cd_downloaded),
+            cdStar = context.getString(R.string.cd_star),
+            moreOptions = context.getString(R.string.more_options),
+            download = context.getString(R.string.download),
+            removeDownload = context.getString(R.string.remove_download),
+            songDetails = context.getString(R.string.song_details),
+            addToPlaylist = context.getString(R.string.add_to_playlist),
+            removeFromPlaylist = context.getString(R.string.remove_from_playlist),
+            incompatibleDownloadedTemplate = context.getString(R.string.incompatible_downloaded_hint),
+            unsupportedFormatTemplate = context.getString(R.string.unsupported_format_hint)
         )
     }
 }
@@ -126,7 +102,7 @@ fun SongListItem(
     val isStarred = song.starred != null
     val isDownloaded = song.isFullyCached
     
-    val isPlayable = de.lwp2070809.speculonic.util.MediaFormatUtils.isSongPlayable(
+    val isPlayable = MediaFormatUtils.isSongPlayable(
         song = song,
         transcodeIncompatible = transcodeIncompatible,
         isStreamingAllowed = isStreamingAllowed
@@ -159,7 +135,7 @@ fun SongListItem(
     }
 
     ListItem(
-        colors = androidx.compose.material3.ListItemDefaults.colors(
+        colors = ListItemDefaults.colors(
             containerColor = if (isCurrent) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
             } else {
@@ -230,9 +206,7 @@ fun SongListItem(
                             painter = if (isStarred) {
                                 rememberVectorPainter(Icons.Default.Favorite)
                             } else {
-                                androidx.compose.ui.res.painterResource(
-                                    id = de.lwp2070809.speculonic.R.drawable.ic_symbol_favorite_border
-                                )
+                                painterResource(R.drawable.ic_symbol_favorite_border)
                             },
                             contentDescription = strings.cdStar,
                             tint = if (isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -242,93 +216,36 @@ fun SongListItem(
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = strings.moreOptions)
                         }
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             if (isDownloaded) {
-                                DropdownMenuItem(
-                                    text = { Text(strings.removeDownload) },
-                                    leadingIcon = {
-                                        Icon(
-                                            androidx.compose.ui.res.painterResource(
-                                                id = de.lwp2070809.speculonic.R.drawable.ic_symbol_delete
-                                            ),
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = { 
-                                        onRemoveDownloadClick()
-                                        showMenu = false
-                                    }
-                                )
-                            } else {
-                                DropdownMenuItem(
-                                    text = { Text(strings.download) },
-                                    leadingIcon = {
-                                        Icon(
-                                            androidx.compose.ui.res.painterResource(
-                                                id = de.lwp2070809.speculonic.R.drawable.ic_symbol_download
-                                            ),
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = { 
-                                        onDownloadClick()
-                                        showMenu = false
-                                    },
-                                    enabled = isStreamingAllowed
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(strings.songDetails) },
-                                leadingIcon = {
-                                    Icon(
-                                        androidx.compose.ui.res.painterResource(
-                                            id = de.lwp2070809.speculonic.R.drawable.ic_symbol_info
-                                        ),
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = { 
-                                    showDetailDialog = true
+                                SongMenuActionItem(strings.removeDownload, R.drawable.ic_symbol_delete) {
+                                    onRemoveDownloadClick()
                                     showMenu = false
                                 }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(strings.addToPlaylist) },
-                                leadingIcon = {
-                                    Icon(
-                                        androidx.compose.ui.res.painterResource(
-                                            id = de.lwp2070809.speculonic.R.drawable.ic_symbol_playlist_add
-                                        ),
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = { 
-                                    showAddToPlaylistDialog = true
+                            } else {
+                                SongMenuActionItem(strings.download, R.drawable.ic_symbol_download, enabled = isStreamingAllowed) {
+                                    onDownloadClick()
                                     showMenu = false
-                                },
-                                enabled = isEffectivelyOnline
-                            )
+                                }
+                            }
+                            SongMenuActionItem(strings.songDetails, R.drawable.ic_symbol_info) {
+                                showDetailDialog = true
+                                showMenu = false
+                            }
+                            SongMenuActionItem(strings.addToPlaylist, R.drawable.ic_symbol_playlist_add, enabled = isEffectivelyOnline) {
+                                showAddToPlaylistDialog = true
+                                showMenu = false
+                            }
                             if (onRemoveFromPlaylistClick != null) {
                                 HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(strings.removeFromPlaylist) },
-                                    leadingIcon = {
-                                        Icon(
-                                            androidx.compose.ui.res.painterResource(
-                                                id = de.lwp2070809.speculonic.R.drawable.ic_symbol_remove_circle_outline
-                                            ),
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        onRemoveFromPlaylistClick()
-                                    },
+                                SongMenuActionItem(
+                                    text = strings.removeFromPlaylist,
+                                    iconRes = R.drawable.ic_symbol_remove_circle_outline,
                                     enabled = isRemoveFromPlaylistEnabled
-                                )
+                                ) {
+                                    showMenu = false
+                                    onRemoveFromPlaylistClick()
+                                }
                             }
                         }
                     }
@@ -340,7 +257,7 @@ fun SongListItem(
             .clickable {
                 if (!isPlayable) {
                     val suffixText = (song.suffix ?: "UNKNOWN").uppercase()
-                    val isDirectSupported = de.lwp2070809.speculonic.util.MediaFormatUtils.isDirectPlaybackSupported(song.suffix)
+                    val isDirectSupported = MediaFormatUtils.isDirectPlaybackSupported(song.suffix)
                     val isRawIncompatibleCached = song.isFullyCached && !song.isTranscoded && !isDirectSupported
 
                     val toastText = if (isRawIncompatibleCached) {
@@ -377,4 +294,19 @@ fun SongListItem(
             }
         }
     }
+}
+
+@Composable
+private fun SongMenuActionItem(
+    text: String,
+    @DrawableRes iconRes: Int,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        leadingIcon = { Icon(painterResource(iconRes), contentDescription = null) },
+        onClick = onClick,
+        enabled = enabled
+    )
 }

@@ -66,9 +66,6 @@ interface PlaylistDao {
         clearAllPlaylistsTable()
     }
 
-    @Query("DELETE FROM playlist_song_cross_ref WHERE playlistId NOT IN (SELECT id FROM playlists)")
-    suspend fun deleteOrphanedPlaylistSongs()
-
     @Query("SELECT * FROM playlists ORDER BY name ASC")
     suspend fun getPlaylists(): List<PlaylistEntity>
 

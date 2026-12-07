@@ -3,6 +3,9 @@ package de.lwp2070809.speculonic.playback
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import java.io.IOException
+
+class NetworkRestrictedException(message: String) : IOException(message)
 
 @UnstableApi
 class NetworkRestrictedDataSource(

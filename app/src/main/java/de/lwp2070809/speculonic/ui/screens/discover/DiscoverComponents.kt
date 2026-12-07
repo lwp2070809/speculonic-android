@@ -1,20 +1,15 @@
 package de.lwp2070809.speculonic.ui.screens.discover
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -22,27 +17,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.Album
 import de.lwp2070809.speculonic.network.model.Playlist
 import de.lwp2070809.speculonic.network.model.Song
+import de.lwp2070809.speculonic.ui.components.MediaCoverCard
 import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
-import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 
@@ -89,14 +80,14 @@ fun FavoriteSongsRow(
     onStarClick: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val playbackController = LocalPlaybackController.current
-    val playbackStateState = playbackController.playbackState.collectAsState()
+    val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
     val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
     val strings = rememberSongListItemStrings()
 
     val downloadController = LocalDownloadController.current
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         songs.take(3).forEach { song ->
-            androidx.compose.runtime.key(song.id) {
+            key(song.id) {
                 SongListItem(
                     song = song,
                     isCurrent = song.id == currentSongId,
@@ -122,61 +113,21 @@ fun AlbumRow(
     onAlbumClick: (Album) -> Unit
 ) {
     val unknownArtistText = stringResource(R.string.unknown_artist)
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        items(albums, key = { it.id }, contentType = { "album_card" }) { album ->
-            AlbumCard(
-                album = album,
-                unknownArtistText = unknownArtistText,
-                onClick = { onAlbumClick(album) }
-            )
-        }
-    }
-}
-
-@Composable
-fun AlbumCard(
-    album: Album,
-    onClick: () -> Unit,
-    unknownArtistText: String = stringResource(R.string.unknown_artist)
-) {
-    val coverRequester = LocalCoverArtRequester.current
-    Column(
-        modifier = Modifier
-            .width(140.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-    ) {
-        val context = LocalContext.current
-        val model = remember(album.coverArt) {
-            coverRequester.buildCoverArtRequest(album.coverArt, context, preferLocal = true, size = 400)
-        }
-
-        AsyncImage(
-            model = model,
-            contentDescription = album.name,
-            modifier = Modifier
-                .size(140.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentScale = ContentScale.Crop,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = album.name,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Medium
-        )
-        Text(
-            text = album.artist ?: unknownArtistText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+    HorizontalMediaRow(
+        items = albums,
+        key = { it.id },
+        contentType = "album_card"
+    ) { album ->
+        MediaCoverCard(
+            title = album.name,
+            subtitle = album.artist ?: unknownArtistText,
+            coverArtId = album.coverArt,
+            onClick = { onAlbumClick(album) },
+            modifier = Modifier.width(140.dp),
+            clipCard = true,
+            titleStyle = MaterialTheme.typography.bodyLarge,
+            titleFontWeight = FontWeight.Medium,
+            subtitleStyle = MaterialTheme.typography.bodyMedium
         )
     }
 }
@@ -186,56 +137,36 @@ fun PlaylistRow(
     playlists: List<Playlist>,
     onPlaylistClick: (String) -> Unit
 ) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        items(playlists, key = { it.id }, contentType = { "playlist_card" }) { playlist ->
-            PlaylistCard(
-                playlist = playlist,
-                onClick = { onPlaylistClick(playlist.id) }
-            )
-        }
+    HorizontalMediaRow(
+        items = playlists,
+        key = { it.id },
+        contentType = "playlist_card"
+    ) { playlist ->
+        MediaCoverCard(
+            title = playlist.name,
+            subtitle = playlist.owner.orEmpty(),
+            coverArtId = playlist.coverArt,
+            onClick = { onPlaylistClick(playlist.id) },
+            modifier = Modifier.width(140.dp),
+            clipCard = true,
+            titleStyle = MaterialTheme.typography.bodyLarge,
+            titleFontWeight = FontWeight.Medium,
+            subtitleStyle = MaterialTheme.typography.bodyMedium
+        )
     }
 }
 
 @Composable
-fun PlaylistCard(playlist: Playlist, onClick: () -> Unit) {
-    val coverRequester = LocalCoverArtRequester.current
-    Column(
-        modifier = Modifier
-            .width(140.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+private fun <T> HorizontalMediaRow(
+    items: List<T>,
+    key: (T) -> Any,
+    contentType: String,
+    itemContent: @Composable (T) -> Unit
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        val context = LocalContext.current
-        val model = remember(playlist.coverArt) {
-            coverRequester.buildCoverArtRequest(playlist.coverArt, context, preferLocal = true, size = 400)
-        }
-
-        AsyncImage(
-            model = model,
-            contentDescription = playlist.name,
-            modifier = Modifier
-                .size(140.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentScale = ContentScale.Crop,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = playlist.name,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Medium
-        )
-        Text(
-            text = playlist.owner.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        items(items, key = key, contentType = { contentType }) { itemContent(it) }
     }
 }

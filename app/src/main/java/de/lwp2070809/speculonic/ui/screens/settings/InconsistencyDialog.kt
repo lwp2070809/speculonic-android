@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -37,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import de.lwp2070809.speculonic.domain.model.InconsistentItem
 import de.lwp2070809.speculonic.domain.usecase.ResolveInconsistencyUseCase.Action
+import de.lwp2070809.speculonic.ui.components.ConfirmDialog
 
 @Composable
 fun InconsistencyDialog(
@@ -173,21 +173,15 @@ fun InconsistencyDialog(
         }
     }
     if (confirmDeleteAll) {
-        AlertDialog(
-            onDismissRequest = { confirmDeleteAll = false },
-            title = { Text(stringResource(R.string.cache_delete_all)) },
-            text = {
-                Text(pluralStringResource(R.plurals.cache_confirm_delete_all, deletableCount, deletableCount))
+        ConfirmDialog(
+            title = stringResource(R.string.cache_delete_all),
+            message = pluralStringResource(R.plurals.cache_confirm_delete_all, deletableCount, deletableCount),
+            confirmText = stringResource(R.string.delete),
+            onConfirm = {
+                confirmDeleteAll = false
+                onResolve(Action.DELETE, null)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDeleteAll = false
-                    onResolve(Action.DELETE, null)
-                }) { Text(stringResource(R.string.delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteAll = false }) { Text(stringResource(R.string.cancel)) }
-            }
+            onDismiss = { confirmDeleteAll = false }
         )
     }
 }

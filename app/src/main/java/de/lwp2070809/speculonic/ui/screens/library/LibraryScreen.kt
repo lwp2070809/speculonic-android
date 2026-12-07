@@ -1,22 +1,16 @@
 package de.lwp2070809.speculonic.ui.screens.library
 
 import android.widget.Toast
-import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -24,16 +18,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.paging.compose.collectAsLazyPagingItems
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.ui.components.EmptyStateView
+import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +40,7 @@ fun LibraryScreen(
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     LaunchedEffect(uiState.error) {
@@ -125,86 +120,51 @@ fun LibraryScreen(
                     context.showOfflineRefreshToast()
                 }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (showEmptyState) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    painter = androidx.compose.ui.res.painterResource(
-                                        id = de.lwp2070809.speculonic.R.drawable.ic_symbol_library_music
-                                    ),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(72.dp),
-                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = stringResource(R.string.no_content_available),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Button(
-                                    onClick = { viewModel.refreshQuickly() },
-                                    modifier = Modifier.fillMaxWidth(0.7f)
-                                ) {
-                                    Text(stringResource(R.string.sync_now))
-                                }
-                            }
-                        } else {
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 1
-                            ) { page ->
-                                when (page) {
-                                    0 -> AlbumGrid(
-                                        albums = uiState.albums,
-                                        onAlbumClick = onAlbumClick
-                                    )
-                                    1 -> PlaylistList(
-                                        playlists = uiState.playlists, 
-                                        onPlaylistClick = onPlaylistClick,
-                                        onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                        onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                        isEffectivelyOnline = isEffectivelyOnline,
-                                        isInitialLoadComplete = uiState.isInitialLoadComplete
-                                    )
-                                    2 -> {
-                                        AllSongsList(
-                                            songsPaged = allSongsPaged,
-                                            isEffectivelyOnline = isEffectivelyOnline,
-                                            isStreamingAllowed = isStreamingAllowed,
-                                            transcodeIncompatible = uiState.transcodeIncompatible,
-                                            onStarClick = { songId, star -> viewModel.toggleStarSong(songId, star) }
-                                        )
-                                    }
-                                    3 -> ArtistsList(
-                                        artists = uiState.artists, 
-                                        onArtistClick = { artist ->
-                                            onArtistClick(artist.id)
-                                        }
-                                    ) 
-                                }
-                            }
-                        }
+            if (showEmptyState) {
+                EmptyStateView(
+                    message = stringResource(R.string.no_content_available),
+                    icon = painterResource(R.drawable.ic_symbol_library_music),
+                    iconSize = 72.dp,
+                    iconTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                ) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Button(
+                        onClick = { viewModel.refreshQuickly() },
+                        modifier = Modifier.fillMaxWidth(0.7f)
+                    ) {
+                        Text(stringResource(R.string.sync_now))
                     }
                 }
-
-
+            } else {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1
+                ) { page ->
+                    when (page) {
+                        0 -> AlbumGrid(albums = uiState.albums, onAlbumClick = onAlbumClick)
+                        1 -> PlaylistList(
+                            playlists = uiState.playlists,
+                            onPlaylistClick = onPlaylistClick,
+                            onCreatePlaylist = viewModel::createPlaylist,
+                            onDeletePlaylist = viewModel::deletePlaylist,
+                            isEffectivelyOnline = isEffectivelyOnline,
+                            isInitialLoadComplete = uiState.isInitialLoadComplete
+                        )
+                        2 -> AllSongsList(
+                            songsPaged = allSongsPaged,
+                            isEffectivelyOnline = isEffectivelyOnline,
+                            isStreamingAllowed = isStreamingAllowed,
+                            transcodeIncompatible = uiState.transcodeIncompatible,
+                            onStarClick = viewModel::toggleStarSong
+                        )
+                        3 -> ArtistsList(artists = uiState.artists, onArtistClick = { onArtistClick(it.id) })
+                    }
+                }
             }
         }
     }

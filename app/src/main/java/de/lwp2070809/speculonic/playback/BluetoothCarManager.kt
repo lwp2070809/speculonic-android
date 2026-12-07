@@ -3,6 +3,8 @@
 package de.lwp2070809.speculonic.playback
 
 import android.content.Context
+import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
@@ -19,12 +21,34 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.session.MediaSession
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.CoroutineScope
+import java.util.concurrent.ConcurrentHashMap
 
+internal fun Player.unwrapCarDisguise(): Player =
+    (this as? BluetoothCarManager.CarDisguisePlayer)?.wrappedPlayer ?: this
+
+internal fun MediaSession.updateExtras(block: Bundle.() -> Unit) {
+    sessionExtras = Bundle(sessionExtras).apply(block)
+}
+
+internal fun resolveEffectiveDuration(rawDuration: Long, item: MediaItem?, fallback: Long = 0L): Long {
+    if (rawDuration > 0L && rawDuration != C.TIME_UNSET) return rawDuration
+    val metaDuration = item?.mediaMetadata?.durationMs
+    if (metaDuration != null && metaDuration > 0L && metaDuration != C.TIME_UNSET) return metaDuration
+    val extrasDuration = item?.mediaMetadata?.extras?.getLong("durationMs", 0L) ?: 0L
+    return if (extrasDuration > 0L) extrasDuration else fallback
+}
+
+internal val MediaMetadata?.realTitle: String
+    get() = this?.extras?.getString("realTitle") ?: this?.title?.toString() ?: ""
+
+internal val MediaMetadata?.realArtist: String
+    get() = this?.extras?.getString("realArtist") ?: this?.artist?.toString() ?: ""
 
 class BluetoothCarManager(
     private val context: Context,
@@ -32,22 +56,16 @@ class BluetoothCarManager(
     private val mediaSessionProvider: () -> MediaSession?,
     private val repositoryProvider: () -> SubsonicRepository?
 ) {
-    private var isFullyInitialized = false
-
     val deviceDetector: BluetoothCarDeviceDetector = BluetoothCarDeviceDetector(
         context = context,
         serviceScope = serviceScope,
         onCarConnected = {
-            if (!isFullyInitialized) return@BluetoothCarDeviceDetector
             syncCarStateOnConnect()
             if (bluetoothLyricsEnabled && deviceDetector.isCarBluetoothConnected()) {
-                mediaSessionProvider()?.player?.currentMediaItem?.let {
-                    loadLyricsForBluetooth(it)
-                }
+                mediaSessionProvider()?.player?.currentMediaItem?.let(::loadLyricsForBluetooth)
             }
         },
         onCarDisconnected = {
-            if (!isFullyInitialized) return@BluetoothCarDeviceDetector
             lyricsManager.release()
             updateMediaSessionMetadata(null)
             (mediaSessionProvider()?.player as? CarDisguisePlayer)?.clearCarSyncState()
@@ -77,13 +95,7 @@ class BluetoothCarManager(
     var bluetoothLyricsEnabled = false
     var bluetoothLyricsHideProgressBar = false
 
-    init {
-        isFullyInitialized = true
-    }
-
-    fun init() {
-        deviceDetector.init()
-    }
+    fun init() = deviceDetector.init()
 
     fun release(notifyDisconnect: Boolean = true) {
         try {
@@ -96,9 +108,7 @@ class BluetoothCarManager(
         }
     }
 
-    fun isCarBluetoothConnected(): Boolean {
-        return deviceDetector.isCarBluetoothConnected()
-    }
+    fun isCarBluetoothConnected(): Boolean = deviceDetector.isCarBluetoothConnected()
 
     fun syncCarStateOnConnect() {
         if (!carBluetoothEnabled || !deviceDetector.isCarBluetoothConnected()) return
@@ -107,24 +117,13 @@ class BluetoothCarManager(
         sessionPlayer.syncCarState()
     }
 
-    fun loadLyricsForBluetooth(mediaItem: MediaItem) {
-        lyricsManager.loadLyricsForBluetooth(mediaItem)
-    }
-
-    fun startBluetoothLyricsUpdate() {
-        lyricsManager.startBluetoothLyricsUpdate()
-    }
-
-    fun stopBluetoothLyricsUpdate() {
-        lyricsManager.stopBluetoothLyricsUpdate()
-    }
-
-    fun updateMediaSessionMetadata(lyricLine: String?) {
-        lyricsManager.updateMediaSessionMetadata(lyricLine)
-    }
+    fun loadLyricsForBluetooth(mediaItem: MediaItem) = lyricsManager.loadLyricsForBluetooth(mediaItem)
+    fun startBluetoothLyricsUpdate() = lyricsManager.startBluetoothLyricsUpdate()
+    fun stopBluetoothLyricsUpdate() = lyricsManager.stopBluetoothLyricsUpdate()
+    fun updateMediaSessionMetadata(lyricLine: String?) = lyricsManager.updateMediaSessionMetadata(lyricLine)
 
     inner class CarDisguisePlayer(player: Player) : ForwardingPlayer(player) {
-        private val listenerMap = java.util.concurrent.ConcurrentHashMap<Player.Listener, Player.Listener>()
+        private val listenerMap = ConcurrentHashMap<Player.Listener, Player.Listener>()
         private val stateLock = Any()
         private var currentLyricTitle: String? = null
         private var currentLyricArtist: String? = null
@@ -135,11 +134,10 @@ class BluetoothCarManager(
         val isLyricsDisguiseActive: Boolean
             get() = synchronized(stateLock) { currentLyricTitle != null }
 
-        private fun isCarConnectedAndEnabled(): Boolean {
-            return carBluetoothEnabled && deviceDetector.carConnectionState.value
-        }
+        private fun isCarConnectedAndEnabled(): Boolean =
+            carBluetoothEnabled && deviceDetector.carConnectionState.value
 
-        private fun resolveDisguisedArtworkUri(originalUri: android.net.Uri?): android.net.Uri? {
+        private fun resolveDisguisedArtworkUri(originalUri: Uri?): Uri? {
             if (originalUri == null) return null
             if (!isCarConnectedAndEnabled() || carSyncTimestamp <= 0L) return originalUri
             val uriStr = originalUri.toString()
@@ -153,42 +151,36 @@ class BluetoothCarManager(
             return "bt_sync_$carSyncTimestamp"
         }
 
-        private fun buildDisguisedMetadata(original: MediaMetadata): MediaMetadata {
-            synchronized(stateLock) {
-                val consistentArtworkUri = resolveDisguisedArtworkUri(original.artworkUri)
-                val disguisedStation = resolveDisguisedStation(original)
-                if (currentLyricTitle != null) {
-                    return original.buildUpon()
-                        .setTitle(currentLyricTitle)
-                        .setArtist(currentLyricArtist ?: original.artist)
-                        // 显式剥离音频流内嵌的 ID3 原始封面字节数组，强制复用已缓存的 URI 位图
-                        .setArtworkData(null, null)
-                        .setArtworkUri(consistentArtworkUri)
-                        .setStation(disguisedStation)
-                        .build()
-                }
-
-                var builder = original.buildUpon()
-                var changed = false
-
-                // 仅当存在可用的封面 URI 时才剥离内嵌字节数组，兼顾服务端无 coverArt ID 但音频流内嵌封面的极端曲目
-                if (original.artworkData != null && consistentArtworkUri != null) {
-                    builder = builder.setArtworkData(null, null)
-                    changed = true
-                }
-
-                if (consistentArtworkUri != original.artworkUri) {
-                    builder = builder.setArtworkUri(consistentArtworkUri)
-                    changed = true
-                }
-
-                if (disguisedStation != original.station) {
-                    builder = builder.setStation(disguisedStation)
-                    changed = true
-                }
-
-                return if (changed) builder.build() else original
+        private fun buildDisguisedMetadata(original: MediaMetadata): MediaMetadata = synchronized(stateLock) {
+            val consistentArtworkUri = resolveDisguisedArtworkUri(original.artworkUri)
+            val disguisedStation = resolveDisguisedStation(original)
+            if (currentLyricTitle != null) {
+                return original.buildUpon()
+                    .setTitle(currentLyricTitle)
+                    .setArtist(currentLyricArtist ?: original.artist)
+                    // 显式剥离音频流内嵌的 ID3 原始封面字节数组，强制复用已缓存的 URI 位图
+                    .setArtworkData(null, null)
+                    .setArtworkUri(consistentArtworkUri)
+                    .setStation(disguisedStation)
+                    .build()
             }
+
+            var builder = original.buildUpon()
+            var changed = false
+            // 仅当存在可用的封面 URI 时才剥离内嵌字节数组，兼顾服务端无 coverArt ID 但音频流内嵌封面的极端曲目
+            if (original.artworkData != null && consistentArtworkUri != null) {
+                builder = builder.setArtworkData(null, null)
+                changed = true
+            }
+            if (consistentArtworkUri != original.artworkUri) {
+                builder = builder.setArtworkUri(consistentArtworkUri)
+                changed = true
+            }
+            if (disguisedStation != original.station) {
+                builder = builder.setStation(disguisedStation)
+                changed = true
+            }
+            if (changed) builder.build() else original
         }
 
         override fun addListener(listener: Player.Listener) {
@@ -198,8 +190,7 @@ class BluetoothCarManager(
         }
 
         override fun removeListener(listener: Player.Listener) {
-            val wrapped = listenerMap.remove(listener) ?: listener
-            super.removeListener(wrapped)
+            super.removeListener(listenerMap.remove(listener) ?: listener)
         }
 
         override fun getMediaMetadata(): MediaMetadata = buildDisguisedMetadata(super.getMediaMetadata())
@@ -232,9 +223,7 @@ class BluetoothCarManager(
                 if (currentMediaId == lastSyncedMediaId &&
                     lastSyncElapsedRealtime > 0L &&
                     now - lastSyncElapsedRealtime < MIN_CAR_SYNC_INTERVAL_MS
-                ) {
-                    return
-                }
+                ) return
                 lastSyncedMediaId = currentMediaId
                 lastSyncElapsedRealtime = now
                 carSyncTimestamp = System.currentTimeMillis()
@@ -265,46 +254,26 @@ class BluetoothCarManager(
             }
         }
 
-        private fun isHideProgressBarActive(): Boolean {
-            return isCarConnectedAndEnabled() &&
-                bluetoothLyricsEnabled &&
-                bluetoothLyricsHideProgressBar
-        }
+        private fun isHideProgressBarActive(): Boolean =
+            isCarConnectedAndEnabled() && bluetoothLyricsEnabled && bluetoothLyricsHideProgressBar
 
         override fun getDuration(): Long {
             if (isHideProgressBarActive()) return C.TIME_UNSET
             val realDuration = super.getDuration()
-            if (realDuration > 0 && realDuration != C.TIME_UNSET) {
-                return realDuration
-            }
-            val rawItem = super.getCurrentMediaItem()
-            val metaDuration = rawItem?.mediaMetadata?.durationMs
-            if (metaDuration != null && metaDuration > 0 && metaDuration != C.TIME_UNSET) {
-                return metaDuration
-            }
-            val extrasDuration = rawItem?.mediaMetadata?.extras?.getLong("durationMs", 0L) ?: 0L
-            if (extrasDuration > 0) {
-                return extrasDuration
-            }
-            return realDuration
+            return resolveEffectiveDuration(realDuration, super.getCurrentMediaItem(), fallback = realDuration)
         }
 
         override fun isCurrentMediaItemSeekable(): Boolean {
             if (isHideProgressBarActive()) return false
-            val isSeekable = super.isCurrentMediaItemSeekable()
-            if (isSeekable) return true
-            val rawItem = super.getCurrentMediaItem()
-            val metaDuration = rawItem?.mediaMetadata?.durationMs ?: 0L
-            return metaDuration > 0
+            if (super.isCurrentMediaItemSeekable()) return true
+            return (super.getCurrentMediaItem()?.mediaMetadata?.durationMs ?: 0L) > 0
         }
 
-        override fun isCurrentMediaItemLive(): Boolean {
-            return if (isHideProgressBarActive()) true else super.isCurrentMediaItemLive()
-        }
+        override fun isCurrentMediaItemLive(): Boolean =
+            if (isHideProgressBarActive()) true else super.isCurrentMediaItemLive()
 
-        override fun isCurrentMediaItemDynamic(): Boolean {
-            return if (isHideProgressBarActive()) true else super.isCurrentMediaItemDynamic()
-        }
+        override fun isCurrentMediaItemDynamic(): Boolean =
+            if (isHideProgressBarActive()) true else super.isCurrentMediaItemDynamic()
     }
 
     private companion object {
@@ -312,6 +281,7 @@ class BluetoothCarManager(
     }
 }
 
+@Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 private class DisguisedPlayerListener(
     private val player: Player,
     private val target: Player.Listener
@@ -328,27 +298,37 @@ private class DisguisedPlayerListener(
         target.onEvents(player, events)
     }
 
+    // Player.Listener has Java default methods, so Kotlin delegation would silently drop these events.
     override fun onTimelineChanged(timeline: Timeline, reason: Int) = target.onTimelineChanged(timeline, reason)
     override fun onTracksChanged(tracks: Tracks) = target.onTracksChanged(tracks)
     override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) =
         target.onTrackSelectionParametersChanged(parameters)
+    override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) = target.onPlaylistMetadataChanged(mediaMetadata)
     override fun onIsLoadingChanged(isLoading: Boolean) = target.onIsLoadingChanged(isLoading)
-    override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = target.onAvailableCommandsChanged(availableCommands)
+    override fun onLoadingChanged(isLoading: Boolean) = target.onLoadingChanged(isLoading)
+    override fun onAvailableCommandsChanged(availableCommands: Player.Commands) =
+        target.onAvailableCommandsChanged(availableCommands)
+    override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) =
+        target.onPlayerStateChanged(playWhenReady, playbackState)
     override fun onPlaybackStateChanged(playbackState: Int) = target.onPlaybackStateChanged(playbackState)
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = target.onPlayWhenReadyChanged(playWhenReady, reason)
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) =
+        target.onPlayWhenReadyChanged(playWhenReady, reason)
     override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) =
         target.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
     override fun onIsPlayingChanged(isPlaying: Boolean) = target.onIsPlayingChanged(isPlaying)
     override fun onRepeatModeChanged(repeatMode: Int) = target.onRepeatModeChanged(repeatMode)
-    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = target.onShuffleModeEnabledChanged(shuffleModeEnabled)
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) =
+        target.onShuffleModeEnabledChanged(shuffleModeEnabled)
     override fun onPlayerError(error: PlaybackException) = target.onPlayerError(error)
     override fun onPlayerErrorChanged(error: PlaybackException?) = target.onPlayerErrorChanged(error)
+    override fun onPositionDiscontinuity(reason: Int) = target.onPositionDiscontinuity(reason)
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) =
         target.onPositionDiscontinuity(oldPosition, newPosition, reason)
     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) =
         target.onPlaybackParametersChanged(playbackParameters)
     override fun onSeekBackIncrementChanged(seekBackIncrementMs: Long) = target.onSeekBackIncrementChanged(seekBackIncrementMs)
-    override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) = target.onSeekForwardIncrementChanged(seekForwardIncrementMs)
+    override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) =
+        target.onSeekForwardIncrementChanged(seekForwardIncrementMs)
     override fun onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs: Long) =
         target.onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs)
     override fun onAudioSessionIdChanged(audioSessionId: Int) = target.onAudioSessionIdChanged(audioSessionId)
@@ -360,15 +340,12 @@ private class DisguisedPlayerListener(
     override fun onVideoSizeChanged(videoSize: VideoSize) = target.onVideoSizeChanged(videoSize)
     override fun onSurfaceSizeChanged(width: Int, height: Int) = target.onSurfaceSizeChanged(width, height)
     override fun onRenderedFirstFrame() = target.onRenderedFirstFrame()
+    override fun onCues(cues: List<Cue>) = target.onCues(cues)
     override fun onCues(cueGroup: CueGroup) = target.onCues(cueGroup)
     override fun onMetadata(metadata: Metadata) = target.onMetadata(metadata)
-    override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) = target.onPlaylistMetadataChanged(mediaMetadata)
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is DisguisedPlayerListener) return false
-        return target == other.target
-    }
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is DisguisedPlayerListener && target == other.target)
 
     override fun hashCode(): Int = target.hashCode()
 

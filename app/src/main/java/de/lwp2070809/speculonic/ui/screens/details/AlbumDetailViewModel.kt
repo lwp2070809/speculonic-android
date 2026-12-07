@@ -12,6 +12,7 @@ import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.network.model.Album
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.util.LogManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,131 +50,69 @@ class AlbumDetailViewModel @AssistedInject constructor(
     val uiState: StateFlow<AlbumDetailUiState> = _uiState.asStateFlow()
 
     init {
-        observePreferences()
-        observeDownloads()
-        observeMetadata()
-        observeSongs()
-        
+        viewModelScope.observeSongListDependencies(
+            preferencesManager = preferencesManager,
+            downloadTracker = downloadTracker,
+            onTranscodeChanged = { enabled -> _uiState.update { it.copy(transcodeIncompatible = enabled) } },
+            onActiveDownloadsChanged = { ids -> _uiState.update { it.copy(activeDownloads = ids) } },
+            onDownloadedIdsChanged = { ids -> _uiState.update { it.copy(downloadedIds = ids) } }
+        )
+        viewModelScope.launch {
+            repository.getAlbumByIdFlow(albumId).collectLatest { album -> _uiState.update { it.copy(album = album) } }
+        }
+        viewModelScope.launch {
+            repository.getSongsByAlbumFlow(albumId).collectLatest { songs -> _uiState.update { it.copy(songs = songs) } }
+        }
         loadAlbumDetails(forceRefresh = false)
-    }
-
-    private fun observePreferences() {
-        viewModelScope.launch {
-            preferencesManager.transcodeIncompatibleFormats.collectLatest { enabled ->
-                _uiState.update { it.copy(transcodeIncompatible = enabled) }
-            }
-        }
-    }
-
-    private fun observeDownloads() {
-        viewModelScope.launch {
-            downloadTracker.activeDownloadIds.collectLatest { activeIds ->
-                _uiState.update { it.copy(activeDownloads = activeIds) }
-            }
-        }
-        viewModelScope.launch {
-            downloadTracker.downloadedSongIds.collectLatest { downloadedIds ->
-                _uiState.update { it.copy(downloadedIds = downloadedIds) }
-            }
-        }
     }
 
     fun loadAlbumDetails(forceRefresh: Boolean = false, isManualRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (isManualRefresh) {
-                _uiState.update { it.copy(isRefreshing = true) }
-            }
-
+            if (isManualRefresh) _uiState.update { it.copy(isRefreshing = true) }
             try {
-                if (!forceRefresh) {
-                    val cachedAlbum = repository.getCachedAlbum(albumId)
-                    if (cachedAlbum != null) {
-                        _uiState.update {
-                            it.copy(
-                                album = cachedAlbum,
-                                songs = if (cachedAlbum.song.isNotEmpty()) cachedAlbum.song else it.songs,
-                                isLoading = false,
-                                isRefreshing = false,
-                                error = null
-                            )
+                val cachedAlbum = if (!forceRefresh) repository.getCachedAlbum(albumId) else null
+                if (cachedAlbum != null) {
+                    _uiState.update {
+                        it.copy(
+                            album = cachedAlbum,
+                            songs = cachedAlbum.song.ifEmpty { it.songs },
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = null
+                        )
+                    }
+                    if (cachedAlbum.song.isEmpty()) {
+                        try {
+                            repository.getAlbum(albumId, forceRefresh = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            LogManager.e("AlbumDetailViewModel: fetch songs failed for $albumId", e)
                         }
-                        if (cachedAlbum.song.isEmpty()) {
-                            try {
-                                repository.getAlbum(albumId, forceRefresh = true)
-                            } catch (e: Exception) {
-                                if (e is kotlinx.coroutines.CancellationException) throw e
-                                LogManager.e("AlbumDetailViewModel: fetch songs failed for $albumId", e)
-                            }
-                        }
-                    } else {
-                        if (!isManualRefresh) {
-                            _uiState.update { it.copy(isLoading = true) }
-                        }
-                        repository.getAlbum(albumId, forceRefresh = true)
-                        _uiState.update { it.copy(isLoading = false, isRefreshing = false, error = null) }
                     }
                 } else {
-                    if (!isManualRefresh) {
-                        _uiState.update { it.copy(isLoading = true) }
-                    }
+                    if (!isManualRefresh) _uiState.update { it.copy(isLoading = true) }
                     repository.getAlbum(albumId, forceRefresh = true)
                     _uiState.update { it.copy(isLoading = false, isRefreshing = false, error = null) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 LogManager.e("AlbumDetailViewModel: loadAlbumDetails failed", e)
-                _uiState.update {
-                    it.copy(
-                        error = if (it.album == null || isManualRefresh) e.message else null
-                    )
-                }
+                _uiState.update { it.copy(error = if (it.album == null || isManualRefresh) e.message else null) }
             } finally {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false
-                    )
-                }
-            }
-        }
-    }
-
-    private fun observeMetadata() {
-        viewModelScope.launch {
-            repository.getAlbumByIdFlow(albumId).collectLatest { album ->
-                _uiState.update { it.copy(album = album) }
-            }
-        }
-    }
-
-    private fun observeSongs() {
-        viewModelScope.launch {
-            repository.getSongsByAlbumFlow(albumId).collectLatest { songs ->
-                _uiState.update { it.copy(songs = songs) }
+                _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
             }
         }
     }
 
     fun toggleStar() {
         val currentAlbum = _uiState.value.album ?: return
-        val isStarred = currentAlbum.starred != null
-        viewModelScope.launch {
-            repository.starAlbum(albumId, !isStarred)
-        }
+        viewModelScope.launch { repository.starAlbum(albumId, currentAlbum.starred == null) }
     }
 
-    fun toggleStarSong(songId: String, star: Boolean) {
-        viewModelScope.launch {
-            try {
-                repository.starSong(songId, star)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                de.lwp2070809.speculonic.util.LogManager.e("AlbumDetailViewModel: toggleStarSong failed", e)
-            }
-        }
-    }
+    fun toggleStarSong(songId: String, star: Boolean) =
+        viewModelScope.launchStarSong("AlbumDetailViewModel", repository, songId, star)
 
-    fun clearError() {
-        _uiState.update { it.copy(error = null) }
-    }
+    fun clearError() = _uiState.update { it.copy(error = null) }
 }

@@ -24,7 +24,6 @@ import de.lwp2070809.speculonic.data.db.AppDatabase
 import de.lwp2070809.speculonic.data.db.dao.MusicDao
 import de.lwp2070809.speculonic.data.db.entities.SongEntity
 import de.lwp2070809.speculonic.domain.repository.EntityMapper
-import de.lwp2070809.speculonic.util.FormatUtils
 import de.lwp2070809.speculonic.util.LogManager
 import de.lwp2070809.speculonic.util.MediaFormatUtils
 import kotlinx.coroutines.CancellationException
@@ -38,7 +37,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -96,7 +94,11 @@ class CacheSyncWorker @AssistedInject constructor(
         }
 
         try {
-            val safEntries = if (isSafEnabled) SafDirectoryHelper.listChildEntries(context, cacheLocation.toUri()) else emptyList()
+            val safEntries = if (isSafEnabled) {
+                withContext(Dispatchers.IO) { SafDirectoryHelper.listChildEntries(context, cacheLocation.toUri()) }
+            } else {
+                emptyList()
+            }
             verifyAndHeal(context, musicDao, cacheLocation, safEntries)
         } catch (e: CancellationException) {
             throw e
@@ -164,9 +166,7 @@ class CacheSyncWorker @AssistedInject constructor(
     }
 
     private fun hasValidSafPermission(context: Context, cacheLocation: String): Boolean {
-        val hasPermission = context.contentResolver.persistedUriPermissions.any {
-            it.uri.toString() == cacheLocation && it.isWritePermission && it.isReadPermission
-        }
+        val hasPermission = SafDirectoryHelper.hasReadWritePermission(context, cacheLocation)
         if (!hasPermission) {
             LogManager.e(
                 "CacheSync: SAF permission lost for $cacheLocation. " +
@@ -265,8 +265,10 @@ class CacheSyncWorker @AssistedInject constructor(
             MediaFormatUtils.extractSongIdFromFileName(entry.name)?.let { it to entry }
         }
         val songsById = musicDao.getSongsByIds(audioEntries.map { it.first }.distinct()).associateBy { it.id }
-        for ((songId, entry) in audioEntries) {
-            linkOrLogOrphanSafEntry(musicDao, entry, songsById[songId])
+        withContext(Dispatchers.IO) {
+            for ((songId, entry) in audioEntries) {
+                linkOrLogOrphanSafEntry(musicDao, entry, songsById[songId])
+            }
         }
     }
 
@@ -345,38 +347,9 @@ class CacheSyncWorker @AssistedInject constructor(
     }
 
     private suspend fun cleanupMigratedPrivateFiles(song: SongEntity, oldLocalUri: String?) {
-        deleteMigratedPrivateAudioAndLyric(oldLocalUri)
-
+        cacheManager.deletePrivateAudioWithLrc(oldLocalUri, "CacheSync")
         LogManager.d("CacheSync: Cleaning private cache for ${song.title}.")
-        try {
-            cacheManager.acquireDownloadCache().removeResource(song.id)
-            PlaybackBuffer.remove(cacheManager.acquirePlaybackCache(), song.id)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            LogManager.e(
-                "CacheSync: Failed to clean playback/download cache for migrated ${song.title}",
-                e
-            )
-        }
-    }
-
-    private fun deleteMigratedPrivateAudioAndLyric(oldLocalUri: String?) {
-        if (oldLocalUri == null || !oldLocalUri.startsWith("file:")) return
-        try {
-            val path = oldLocalUri.toUri().path ?: return
-            val file = File(path)
-            if (file.exists()) {
-                file.delete()
-                LogManager.d("CacheSync: Deleted migrated private audio file: $path")
-            }
-            val lrcFile = File(FormatUtils.replaceExtensionWithLrc(path))
-            if (lrcFile.exists()) {
-                lrcFile.delete()
-                LogManager.d("CacheSync: Deleted migrated private lyric file: ${lrcFile.path}")
-            }
-        } catch (e: Exception) {
-            LogManager.e("CacheSync: Failed to clean up private files after migration", e)
-        }
+        cacheManager.removeSongCaches(song.id, "CacheSync")
     }
 
     companion object {

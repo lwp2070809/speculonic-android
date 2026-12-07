@@ -150,9 +150,6 @@ interface SongDao {
     @Query("SELECT * FROM songs ORDER BY title ASC")
     fun getAllSongsPagingSource(): PagingSource<Int, SongEntity>
 
-    @Query("SELECT * FROM songs ORDER BY title ASC")
-    fun getAllSongsFlow(): Flow<List<SongEntity>>
-
     @Query("SELECT * FROM songs WHERE isFullyCached = 1")
     suspend fun getAllCachedSongs(): List<SongEntity>
 
@@ -161,15 +158,6 @@ interface SongDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM songs WHERE localUri = :uri)")
     suspend fun hasSongAtUri(uri: String): Boolean
-
-    @Query("SELECT COUNT(*) FROM songs WHERE isFullyCached = 1")
-    suspend fun getCachedSongsCount(): Int
-
-    @Query("SELECT COUNT(*) FROM songs WHERE isFullyCached = 1")
-    fun getCachedSongsCountFlow(): Flow<Int>
-
-    @Query("SELECT * FROM songs WHERE isFullyCached = 1")
-    fun getAllCachedSongsFlow(): Flow<List<SongEntity>>
 
     @Query("""
         SELECT localUri FROM (

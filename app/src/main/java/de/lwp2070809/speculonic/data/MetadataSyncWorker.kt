@@ -18,7 +18,6 @@ import dagger.assisted.AssistedInject
 import de.lwp2070809.speculonic.domain.repository.IncompletePaginationException
 import de.lwp2070809.speculonic.domain.repository.SafetyGuardException
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
-import de.lwp2070809.speculonic.domain.usecase.SyncAllDataUseCase
 import de.lwp2070809.speculonic.network.model.SubsonicApiException
 import de.lwp2070809.speculonic.network.model.isSubsonicAuthError
 import de.lwp2070809.speculonic.util.LogManager
@@ -31,7 +30,6 @@ class MetadataSyncWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val repository: SubsonicRepository,
-    private val syncAllDataUseCase: SyncAllDataUseCase,
     private val preferencesManager: PreferencesManager
 ) : CoroutineWorker(context, params) {
 
@@ -92,7 +90,7 @@ class MetadataSyncWorker @AssistedInject constructor(
     private suspend fun executeSyncStrategy(needsFullSync: Boolean, forceRefresh: Boolean) {
         if (needsFullSync) {
             LogManager.i("MetadataSync: Executing deep synchronization...")
-            val outcome = syncAllDataUseCase(
+            val outcome = repository.syncAllData(
                 forceRefresh = forceRefresh,
                 ignoreLastModified = true,
                 onProgress = { status ->

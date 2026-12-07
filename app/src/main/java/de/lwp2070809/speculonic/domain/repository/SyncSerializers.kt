@@ -23,11 +23,7 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonDecoder
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
-import kotlinx.serialization.json.intOrNull
 import java.io.InputStream
 
 data class Search3PageStats(
@@ -109,15 +105,22 @@ class SearchResult3StreamingSerializer(
                 when (index) {
                     0 -> decodeArray(this, 0, Artist.serializer()) { artists ->
                         artistReceived += artists.size
-                        artistAdded += processArtistsChunk(artists)
+                        artistAdded += processChunk(
+                            items = artists,
+                            seenIds = state.seenArtistIds,
+                            type = "artist",
+                            idOf = { it.id },
+                            channel = channels.artist,
+                            transform = { EntityMapper.artistToEntity(it, it.album.size) }
+                        )
                     }
                     1 -> decodeArray(this, 1, Album.serializer()) { albums ->
                         albumReceived += albums.size
-                        albumAdded += processAlbumsChunk(albums)
+                        albumAdded += processChunk(albums, state.seenAlbumIds, "album", { it.id }, channels.album) { it }
                     }
                     2 -> decodeArray(this, 2, Song.serializer()) { songs ->
                         songReceived += songs.size
-                        songAdded += processSongsChunk(songs)
+                        songAdded += processChunk(songs, state.seenSongIds, "song", { it.id }, channels.song) { it }
                     }
                     else -> skipUnknownField(index)
                 }
@@ -136,32 +139,19 @@ class SearchResult3StreamingSerializer(
         )
     }
 
-    private fun processArtistsChunk(artists: List<Artist>): Int {
-        val newArtists = artists.filter { state.seenArtistIds.add(it.id) }
-        if (newArtists.isEmpty()) return 0
-        val entities = newArtists.map { artist ->
-            val count = artist.albumCount ?: artist.album.size
-            ArtistEntity(artist.id, artist.name, artist.coverArt, count)
-        }
-        channels.artist.sendSafe(entities)
-        channels.tempId.sendSafe(entities.map { SyncTempIdEntity(it.id, "artist") })
-        return newArtists.size
-    }
-
-    private fun processAlbumsChunk(albums: List<Album>): Int {
-        val newAlbums = albums.filter { state.seenAlbumIds.add(it.id) }
-        if (newAlbums.isEmpty()) return 0
-        channels.album.sendSafe(newAlbums)
-        channels.tempId.sendSafe(newAlbums.map { SyncTempIdEntity(it.id, "album") })
-        return newAlbums.size
-    }
-
-    private fun processSongsChunk(songs: List<Song>): Int {
-        val newSongs = songs.filter { state.seenSongIds.add(it.id) }
-        if (newSongs.isEmpty()) return 0
-        channels.song.sendSafe(newSongs)
-        channels.tempId.sendSafe(newSongs.map { SyncTempIdEntity(it.id, "song") })
-        return newSongs.size
+    private fun <T, R> processChunk(
+        items: List<T>,
+        seenIds: MutableSet<String>,
+        type: String,
+        idOf: (T) -> String,
+        channel: Channel<List<R>>,
+        transform: (T) -> R
+    ): Int {
+        val fresh = items.filter { seenIds.add(idOf(it)) }
+        if (fresh.isEmpty()) return 0
+        channel.sendSafe(fresh.map(transform))
+        channels.tempId.sendSafe(fresh.map { SyncTempIdEntity(idOf(it), type) })
+        return fresh.size
     }
 
     private fun CompositeDecoder.skipUnknownField(index: Int) {
@@ -246,47 +236,29 @@ class SubsonicResponseStreamingSerializer(
                         val contentIndex = decodeElementIndex(contentDescriptor)
                         if (contentIndex == CompositeDecoder.DECODE_DONE) break
                         when (contentIndex) {
-                            IDX_STATUS -> {
-                                status = if (this is JsonDecoder) {
-                                    (decodeJsonElement() as? JsonPrimitive)?.contentOrNull
-                                } else {
-                                    decodeNullableSerializableElement(
-                                        contentDescriptor,
-                                        IDX_STATUS,
-                                        String.serializer().nullable
-                                    )
-                                }
-                            }
+                            IDX_STATUS -> status = decodeNullableSerializableElement(
+                                contentDescriptor,
+                                IDX_STATUS,
+                                String.serializer().nullable
+                            )
                             IDX_SEARCH_RESULT_3 -> decodeNullableSerializableElement(
                                 contentDescriptor,
                                 IDX_SEARCH_RESULT_3,
                                 nullableSearchResult3Serializer
                             )
                             IDX_ERROR -> {
-                                if (this is JsonDecoder) {
-                                    val elem = decodeJsonElement()
-                                    if (elem is JsonObject) {
-                                        apiErrorCode = (elem["code"] as? JsonPrimitive)?.intOrNull
-                                        apiErrorMessage = (elem["message"] as? JsonPrimitive)?.contentOrNull
-                                    }
-                                } else {
-                                    val err = decodeNullableSerializableElement(
-                                        contentDescriptor,
-                                        IDX_ERROR,
-                                        Error.serializer().nullable
-                                    )
-                                    if (err != null) {
-                                        apiErrorCode = err.code
-                                        apiErrorMessage = err.message
-                                    }
-                                }
+                                val err = decodeNullableSerializableElement(
+                                    contentDescriptor,
+                                    IDX_ERROR,
+                                    Error.serializer().nullable
+                                )
+                                apiErrorCode = err?.code
+                                apiErrorMessage = err?.message
                             }
-                            else -> {
-                                if (this is JsonDecoder) {
-                                    decodeJsonElement()
-                                } else {
-                                    decodeStringElement(contentDescriptor, contentIndex)
-                                }
+                            else -> if (this is JsonDecoder) {
+                                decodeJsonElement()
+                            } else {
+                                decodeStringElement(contentDescriptor, contentIndex)
                             }
                         }
                     }
@@ -306,9 +278,7 @@ class SubsonicResponseStreamingSerializer(
             }
         }
 
-        if (!hasResponseRoot) {
-            throw SubsonicApiException(null, "Missing subsonic-response root object")
-        }
+        if (!hasResponseRoot) throw SubsonicApiException(null, "Missing subsonic-response root object")
         if (status != "ok") {
             throw SubsonicApiException(
                 apiErrorCode,

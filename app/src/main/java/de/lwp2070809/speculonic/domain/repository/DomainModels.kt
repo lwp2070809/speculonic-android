@@ -33,5 +33,5 @@ internal class IncompletePaginationException(message: String) : Exception(messag
  */
 class PlaylistNotFoundException(
     val playlistId: String,
-    message: String = "Playlist not found on server"
-) : Exception(message)
+    message: String? = null
+) : Exception(message ?: "Playlist not found on server")

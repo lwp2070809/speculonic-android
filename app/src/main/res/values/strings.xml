@@ -113,6 +113,7 @@
     <string name="not_configured">Not Configured</string>
     <string name="configure_saf">Configure SAF</string>
     <string name="saf_permission_expired">SAF directory permission expired. Please reconfigure the directory.</string>
+    <string name="saf_permission_persist_failed">Unable to retain persistent access to the selected directory. Please choose another directory.</string>
     <string name="reset">Reset</string>
     <string name="external_usage">External Usage: %1$s</string>
     <string name="scan_local_files">Scan Local Files</string>

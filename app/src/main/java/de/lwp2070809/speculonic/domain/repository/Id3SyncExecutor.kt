@@ -2,7 +2,6 @@ package de.lwp2070809.speculonic.domain.repository
 
 import de.lwp2070809.speculonic.data.PreferencesManager
 import de.lwp2070809.speculonic.data.db.dao.MusicDao
-import de.lwp2070809.speculonic.data.db.entities.ArtistEntity
 import de.lwp2070809.speculonic.data.db.entities.SyncTempIdEntity
 import de.lwp2070809.speculonic.network.api.SubsonicService
 import de.lwp2070809.speculonic.network.interceptor.ServerUnavailableException
@@ -23,7 +22,6 @@ internal class Id3SyncExecutor(
     private val musicDao: MusicDao,
     private val authManager: AuthManager,
     private val pref: PreferencesManager,
-    private val entityMapper: EntityMapper,
     private val albumListHelper: AlbumListSyncHelper,
     private val runInTransaction: suspend (suspend () -> Unit) -> Unit
 ) {
@@ -47,16 +45,7 @@ internal class Id3SyncExecutor(
 
         runInTransaction {
             allArtists.chunked(BATCH_SIZE).forEach { chunk ->
-                musicDao.insertArtists(
-                    chunk.map {
-                        ArtistEntity(
-                            id = it.id,
-                            name = it.name,
-                            coverArt = it.coverArt,
-                            albumCount = it.albumCount ?: 0
-                        )
-                    }
-                )
+                musicDao.insertArtists(chunk.map { EntityMapper.artistToEntity(it) })
                 musicDao.insertSyncTempIds(chunk.map { SyncTempIdEntity(it.id, "artist") })
             }
         }
@@ -153,7 +142,7 @@ internal class Id3SyncExecutor(
                 val ids = batch.map { (_, song) -> song.id }
                 val localById = musicDao.getSongsMetadataByIds(ids).associateBy { it.id }
                 val entities = batch.map { (albumId, song) ->
-                    entityMapper.mergeSyncSong(song, localById[song.id], fallbackAlbumId = albumId)
+                    EntityMapper.mergeSyncSong(song, localById[song.id], fallbackAlbumId = albumId)
                 }
                 musicDao.insertSongs(entities)
                 musicDao.insertSyncTempIds(ids.map { SyncTempIdEntity(it, "song") })

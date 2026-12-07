@@ -1,8 +1,10 @@
 package de.lwp2070809.speculonic.network
 
 import de.lwp2070809.speculonic.network.api.SubsonicService
+import de.lwp2070809.speculonic.util.AppConstants
 import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.serialization.json.Json
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -80,15 +82,33 @@ class SubsonicServiceFactory(
             json: Json
         ): SubsonicService = buildService(sanitizeBaseUrl(baseUrl), okHttpClient, json)
 
+        private val subsonicParamsInterceptor = Interceptor { chain ->
+            val request = chain.request()
+            val urlBuilder = request.url.newBuilder()
+            if (request.url.queryParameter("v") == null) {
+                urlBuilder.addQueryParameter("v", AppConstants.SUBSONIC_API_VERSION)
+            }
+            if (request.url.queryParameter("c") == null) {
+                urlBuilder.addQueryParameter("c", AppConstants.SUBSONIC_CLIENT_ID)
+            }
+            if (request.url.queryParameter("f") == null) {
+                urlBuilder.addQueryParameter("f", "json")
+            }
+            chain.proceed(request.newBuilder().url(urlBuilder.build()).build())
+        }
+
         private fun buildService(
             sanitizedUrl: String,
             okHttpClient: OkHttpClient,
             json: Json
         ): SubsonicService {
             val contentType = "application/json".toMediaType()
+            val apiClient = okHttpClient.newBuilder()
+                .addInterceptor(subsonicParamsInterceptor)
+                .build()
             return Retrofit.Builder()
                 .baseUrl(sanitizedUrl)
-                .client(okHttpClient)
+                .client(apiClient)
                 .addConverterFactory(json.asConverterFactory(contentType))
                 .build()
                 .create(SubsonicService::class.java)

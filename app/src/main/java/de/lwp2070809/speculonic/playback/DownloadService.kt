@@ -3,12 +3,19 @@ package de.lwp2070809.speculonic.playback
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
-import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.offline.DownloadService as Media3DownloadService
 import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
 import dagger.hilt.android.AndroidEntryPoint
@@ -16,106 +23,161 @@ import de.lwp2070809.speculonic.MainActivity
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.data.CacheManager
 import de.lwp2070809.speculonic.data.DownloadManagerHelper
-import org.json.JSONObject
+import de.lwp2070809.speculonic.data.DownloadTracker
+import de.lwp2070809.speculonic.util.LogManager
 import javax.inject.Inject
 
 @UnstableApi
-@AndroidEntryPoint
-class DownloadService : DownloadService(
-    FOREGROUND_NOTIFICATION_ID,
-    DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL,
-    CHANNEL_ID,
-    R.string.download_channel_name,
-    R.string.download_channel_description
+// Hilt rewrites subclass super calls; keep this constructor free of Kotlin default arguments.
+abstract class BaseDownloadService(
+    foregroundNotificationId: Int,
+    foregroundNotificationUpdateInterval: Long,
+    channelId: String?,
+    @StringRes channelNameResourceId: Int,
+    @StringRes channelDescriptionResourceId: Int
+) : Media3DownloadService(
+    foregroundNotificationId,
+    foregroundNotificationUpdateInterval,
+    channelId,
+    channelNameResourceId,
+    channelDescriptionResourceId
 ) {
-    @Inject
-    lateinit var downloadManagerHelper: DownloadManagerHelper
+    protected abstract val serviceLogTag: String
+    abstract val downloadManagerHelper: DownloadManagerHelper
+    abstract val cacheManager: CacheManager
+
+    override fun getDownloadManager(): DownloadManager = downloadManagerHelper.getDownloadManager()
+
+    protected open fun ensureForegroundBeforeEarlyStop(intent: Intent?) = Unit
+
+    protected fun runStartCommandGuarded(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+        shouldIntercept: () -> Boolean = { false }
+    ): Int {
+        if (cacheManager.isReleasing) {
+            LogManager.w("$serviceLogTag: Cache is being released, stopping service.")
+            ensureForegroundBeforeEarlyStop(intent)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return try {
+            if (shouldIntercept()) {
+                ensureForegroundBeforeEarlyStop(intent)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            super.onStartCommand(intent, flags, startId)
+        } catch (e: IllegalStateException) {
+            val isExpectedShutdownError = e.message.isNullOrBlank() ||
+                e.message?.contains("dead thread") == true ||
+                e.message?.contains("while cache is being released") == true
+            if (isExpectedShutdownError) {
+                LogManager.e("$serviceLogTag: Caught IllegalStateException (${e.message}), stopping self.")
+                ensureForegroundBeforeEarlyStop(intent)
+                stopSelf()
+                START_NOT_STICKY
+            } else {
+                throw e
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        LogManager.w(
+            "$serviceLogTag: Foreground service timed out (fgsType=$fgsType, startId=$startId). Stopping service gracefully."
+        )
+        try {
+            downloadManagerHelper.getDownloadManagerOnlyIfInitialized()?.pauseDownloads()
+        } catch (e: Exception) {
+            LogManager.e("$serviceLogTag: Failed to pause downloads on timeout", e)
+        }
+        stopSelf(startId)
+    }
+}
+
+@UnstableApi
+@AndroidEntryPoint
+class DownloadService : BaseDownloadService(
+    foregroundNotificationId = FOREGROUND_NOTIFICATION_ID,
+    foregroundNotificationUpdateInterval = DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL,
+    channelId = CHANNEL_ID,
+    channelNameResourceId = R.string.download_channel_name,
+    channelDescriptionResourceId = R.string.download_channel_description
+) {
+    override val serviceLogTag = "DownloadService"
 
     @Inject
-    lateinit var cacheManager: CacheManager
+    override lateinit var downloadManagerHelper: DownloadManagerHelper
 
-    private val cancelReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
-            if (intent.action != ACTION_CANCEL_ALL_DOWNLOADS) return
-            cancelAllManualDownloads()
+    @Inject
+    override lateinit var cacheManager: CacheManager
+
+    private val cancelReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == ACTION_CANCEL_ALL_DOWNLOADS) cancelAllManualDownloads()
         }
     }
 
     private fun cancelAllManualDownloads() {
-        de.lwp2070809.speculonic.util.LogManager.i("DownloadService: User cancelled all manual downloads from notification.")
+        LogManager.i("DownloadService: User cancelled all manual downloads from notification.")
         if (cacheManager.isReleasing) return
         val manager = downloadManagerHelper.getDownloadManagerOnlyIfInitialized() ?: return
 
         isCancellingAll = true
         var removedCount = 0
         try {
-            val activeDownloads = collectActiveDownloads(manager)
-            for (download in activeDownloads) {
-                if (!isSilent(download) && isActiveState(download.state)) {
+            for (download in collectActiveDownloads(manager)) {
+                if (!DownloadTracker.isSilentDownload(download) && isActiveState(download.state)) {
                     manager.removeDownload(download.request.id)
                     removedCount++
                 }
             }
-            if (removedCount == 0) {
-                isCancellingAll = false
-            }
+            if (removedCount == 0) isCancellingAll = false
         } catch (e: Exception) {
             isCancellingAll = false
-            de.lwp2070809.speculonic.util.LogManager.e("DownloadService: Failed to cancel downloads in cancelReceiver", e)
+            LogManager.e("DownloadService: Failed to cancel downloads in cancelReceiver", e)
         }
     }
 
     private val downloadListener = object : DownloadManager.Listener {
-        override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
+        override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) =
             syncCancellingFlagAndCheckSilent(downloadManager)
-        }
 
-        override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+        override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) =
             syncCancellingFlagAndCheckSilent(downloadManager)
-        }
 
         override fun onIdle(downloadManager: DownloadManager) {
             isCancellingAll = false
         }
     }
 
-    private fun isActiveState(state: Int): Boolean {
-        return state == Download.STATE_DOWNLOADING ||
-            state == Download.STATE_QUEUED ||
-            state == Download.STATE_RESTARTING
-    }
+    private fun isActiveState(state: Int): Boolean =
+        state == Download.STATE_DOWNLOADING || state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING
 
     private fun collectActiveDownloads(manager: DownloadManager): List<Download> {
-        if (manager.isInitialized) {
-            return manager.currentDownloads
-        }
-        val active = mutableListOf<Download>()
-        manager.downloadIndex.getDownloads(
-            Download.STATE_DOWNLOADING,
-            Download.STATE_QUEUED,
-            Download.STATE_RESTARTING,
-            Download.STATE_REMOVING
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                active.add(cursor.download)
+        if (manager.isInitialized) return manager.currentDownloads
+        return buildList {
+            manager.downloadIndex.getDownloads(
+                Download.STATE_DOWNLOADING,
+                Download.STATE_QUEUED,
+                Download.STATE_RESTARTING,
+                Download.STATE_REMOVING
+            ).use { cursor ->
+                while (cursor.moveToNext()) add(cursor.download)
             }
         }
-        return active
     }
 
     private fun syncCancellingFlagAndCheckSilent(downloadManager: DownloadManager) {
         val hasManualPendingOrRemoving = downloadManager.currentDownloads.any {
-            !isSilent(it) && (isActiveState(it.state) || it.state == Download.STATE_REMOVING)
+            !DownloadTracker.isSilentDownload(it) && (isActiveState(it.state) || it.state == Download.STATE_REMOVING)
         }
-        if (!hasManualPendingOrRemoving) {
-            isCancellingAll = false
-        }
-        checkAndStopIfSilent()
-    }
-
-    private fun checkAndStopIfSilent() {
+        if (!hasManualPendingOrRemoving) isCancellingAll = false
         if (isSilentOnly()) {
-            de.lwp2070809.speculonic.util.LogManager.i("DownloadService: Only silent downloads active. Stopping service.")
+            LogManager.i("DownloadService: Only silent downloads active. Stopping service.")
             stopSelf()
         }
     }
@@ -126,197 +188,116 @@ class DownloadService : DownloadService(
         return try {
             val activeOrRemoving = collectActiveDownloads(manager)
                 .filter { isActiveState(it.state) || it.state == Download.STATE_REMOVING }
-            activeOrRemoving.isNotEmpty() && activeOrRemoving.all { isSilent(it) }
+            activeOrRemoving.isNotEmpty() && activeOrRemoving.all(DownloadTracker::isSilentDownload)
         } catch (e: Exception) {
-            de.lwp2070809.speculonic.util.LogManager.e("DownloadService: Failed to get downloads", e)
+            LogManager.e("DownloadService: Failed to get downloads", e)
             false
         }
     }
 
     override fun onCreate() {
-        de.lwp2070809.speculonic.util.LogManager.i("DownloadService: onCreate")
+        LogManager.i("DownloadService: onCreate")
         super.onCreate()
         createNotificationChannels()
-        val filter = android.content.IntentFilter(ACTION_CANCEL_ALL_DOWNLOADS)
-        registerReceiver(
-            cancelReceiver,
-            filter,
-            RECEIVER_NOT_EXPORTED
-        )
+        registerReceiver(cancelReceiver, IntentFilter(ACTION_CANCEL_ALL_DOWNLOADS), RECEIVER_NOT_EXPORTED)
         try {
-            if (!cacheManager.isReleasing) {
-                getDownloadManager().addListener(downloadListener)
-            }
+            if (!cacheManager.isReleasing) getDownloadManager().addListener(downloadListener)
         } catch (e: Exception) {
-            de.lwp2070809.speculonic.util.LogManager.w("DownloadService: Failed to attach listener in onCreate: ${e.message}")
+            LogManager.w("DownloadService: Failed to attach listener in onCreate: ${e.message}")
         }
     }
 
-    override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
+    override fun ensureForegroundBeforeEarlyStop(intent: Intent?) {
         val action = intent?.action
-        de.lwp2070809.speculonic.util.LogManager.i("DownloadService: onStartCommand action=$action flags=$flags startId=$startId")
-
-        if (cacheManager.isReleasing) {
-            de.lwp2070809.speculonic.util.LogManager.w("DownloadService: Cache is being released, stopping service.")
-            stopSelf()
-            return START_NOT_STICKY
+        val isForegroundStart = intent?.getBooleanExtra(KEY_FOREGROUND, false) == true ||
+            action == MEDIA3_ACTION_RESTART
+        if (!isForegroundStart) return
+        runCatching {
+            createNotificationChannels()
+            val notification = baseNotificationBuilder(R.string.caching_in_background)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .build()
+            startForeground(FOREGROUND_NOTIFICATION_ID, notification)
+        }.onFailure {
+            LogManager.w("DownloadService: Failed to startForeground before early stop: ${it.message}")
         }
-
-        val result = try {
-            val isSilentInitRestart = intent == null ||
-                action == "androidx.media3.exoplayer.downloadService.action.INIT" ||
-                action == "androidx.media3.exoplayer.downloadService.action.RESTART"
-            if (isSilentOnly() && isSilentInitRestart) {
-                de.lwp2070809.speculonic.util.LogManager.i("DownloadService: Intercepted silent download INIT action. Stopping service.")
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            super.onStartCommand(intent, flags, startId)
-        } catch (e: IllegalStateException) {
-            val isExpectedShutdownError = e.message.isNullOrBlank() ||
-                e.message?.contains("dead thread") == true ||
-                e.message?.contains("while cache is being released") == true
-            if (isExpectedShutdownError) {
-                de.lwp2070809.speculonic.util.LogManager.e("DownloadService: Caught IllegalStateException (${e.message}), stopping self.")
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            throw e
-        }
-        // 不在 onStartCommand 同步调用 checkAndStopIfSilent()，避免抢在 DownloadManager 异步处理
-        // Resume/AddDownload 消息更新前读取陈旧状态导致手动下载恢复时被立即停服
-        return result
     }
 
-    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM)
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        de.lwp2070809.speculonic.util.LogManager.w(
-            "DownloadService: Foreground service timed out (fgsType=$fgsType, startId=$startId). Stopping service gracefully."
-        )
-        try {
-            downloadManagerHelper.getDownloadManagerOnlyIfInitialized()?.pauseDownloads()
-        } catch (e: Exception) {
-            de.lwp2070809.speculonic.util.LogManager.e("DownloadService: Failed to pause downloads on timeout", e)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        LogManager.i("DownloadService: onStartCommand action=$action flags=$flags startId=$startId")
+        // 不在 onStartCommand 同步调用 checkAndStopIfSilent()，避免抢在 DownloadManager 异步处理前读取陈旧状态
+        return runStartCommandGuarded(intent, flags, startId) {
+            val isSilentInitRestart = intent == null ||
+                action == ACTION_INIT ||
+                action == MEDIA3_ACTION_RESTART
+            val intercept = isSilentOnly() && isSilentInitRestart
+            if (intercept) LogManager.i("DownloadService: Intercepted silent download INIT action. Stopping service.")
+            intercept
         }
-        stopSelf(startId)
     }
 
     override fun onDestroy() {
-        de.lwp2070809.speculonic.util.LogManager.i("DownloadService: onDestroy")
+        LogManager.i("DownloadService: onDestroy")
         isCancellingAll = false
-        try {
-            downloadManagerHelper.getDownloadManagerOnlyIfInitialized()?.removeListener(downloadListener)
-        } catch (e: java.lang.Exception) {
-            de.lwp2070809.speculonic.util.LogManager.w("DownloadService: Failed to remove download listener", e)
-        }
-        try {
-            unregisterReceiver(cancelReceiver)
-        } catch (e: Exception) {
-            de.lwp2070809.speculonic.util.LogManager.w("DownloadService: Failed to unregister cancel receiver", e)
-        }
+        runCatching { downloadManagerHelper.getDownloadManagerOnlyIfInitialized()?.removeListener(downloadListener) }
+            .onFailure { LogManager.w("DownloadService: Failed to remove download listener", it) }
+        runCatching { unregisterReceiver(cancelReceiver) }
+            .onFailure { LogManager.w("DownloadService: Failed to unregister cancel receiver", it) }
         super.onDestroy()
     }
 
-    override fun getDownloadManager(): DownloadManager {
-        return downloadManagerHelper.getDownloadManager()
-    }
-
-    override fun getScheduler(): Scheduler {
-        return PlatformScheduler(this, JOB_ID)
-    }
+    override fun getScheduler(): Scheduler = PlatformScheduler(this, JOB_ID)
 
     override fun getForegroundNotification(downloads: List<Download>, notMetRequirements: Int): Notification {
-        if (isCancellingAll) {
-            return buildCancellingNotification()
-        }
+        if (isCancellingAll) return baseNotificationBuilder(R.string.cancel_downloads).build()
 
-        val activeDownloads = downloads.filter { 
-            it.state == Download.STATE_DOWNLOADING || 
-            it.state == Download.STATE_QUEUED || 
-            it.state == Download.STATE_RESTARTING 
-        }
-        
-        if (activeDownloads.isNotEmpty()) {
-            val clickIntent = android.app.PendingIntent.getActivity(
+        if (downloads.any { isActiveState(it.state) }) {
+            val clickIntent = PendingIntent.getActivity(
                 this,
                 0,
-                android.content.Intent(this, MainActivity::class.java).apply {
-                    flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 },
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val cancelIntent = android.content.Intent(ACTION_CANCEL_ALL_DOWNLOADS).setPackage(packageName)
-            val cancelPendingIntent = android.app.PendingIntent.getBroadcast(
+            val cancelPendingIntent = PendingIntent.getBroadcast(
                 this,
                 CANCEL_REQUEST_CODE,
-                cancelIntent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                Intent(ACTION_CANCEL_ALL_DOWNLOADS).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-
-            return NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle(getString(R.string.app_name))
-                .setContentText(getString(R.string.preparing_offline_content))
+            return baseNotificationBuilder(R.string.preparing_offline_content)
                 .setContentIntent(clickIntent)
                 .addAction(0, getString(R.string.cancel_downloads), cancelPendingIntent)
-                .setSilent(true)
-                .setOngoing(true)
                 .build()
         }
-        
-        return buildSilentNotification()
+
+        return baseNotificationBuilder(R.string.caching_in_background)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
     }
 
-
-    private fun isSilent(download: Download): Boolean {
-        return try {
-            if (download.request.data.isNotEmpty()) {
-                val json = JSONObject(Util.fromUtf8Bytes(download.request.data))
-                json.optBoolean("isSilent", false)
-            } else false
-        } catch (e: Exception) {
-            de.lwp2070809.speculonic.util.LogManager.e("DownloadService: Failed to parse silent flag", e)
-            false
-        }
-    }
+    private fun baseNotificationBuilder(@StringRes textRes: Int): NotificationCompat.Builder =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(textRes))
+            .setSilent(true)
+            .setOngoing(true)
 
     private fun createNotificationChannels() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        
-        
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-            val name = getString(R.string.download_channel_name)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                name,
+                getString(R.string.download_channel_name),
                 NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                setShowBadge(false)
-            }
+            ).apply { setShowBadge(false) }
             manager.createNotificationChannel(channel)
         }
-    }
-
-    private fun buildSilentNotification(): Notification {
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.caching_in_background))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setSilent(true)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun buildCancellingNotification(): Notification {
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.cancel_downloads))
-            .setSilent(true)
-            .setOngoing(true)
-            .build()
     }
 
     companion object {
@@ -325,9 +306,8 @@ class DownloadService : DownloadService(
         private const val JOB_ID = 1001
         private const val CANCEL_REQUEST_CODE = 1002
         const val ACTION_CANCEL_ALL_DOWNLOADS = "de.lwp2070809.speculonic.ACTION_CANCEL_ALL_DOWNLOADS"
-        
-        
         private const val FOREGROUND_NOTIFICATION_ID = 2001
         private const val CHANNEL_ID = "speculonic_download_channel"
+        private const val MEDIA3_ACTION_RESTART = "androidx.media3.exoplayer.downloadService.action.RESTART"
     }
 }

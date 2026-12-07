@@ -12,20 +12,14 @@ internal class AlbumListSyncHelper(
     private val api: SubsonicService,
     private val musicDao: MusicDao,
     private val authManager: AuthManager,
-    private val entityMapper: EntityMapper,
     private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
 ) {
-    suspend fun fetchAndPersistPage(
-        type: String,
-        size: Int,
-        offset: Int,
-        skipInsert: Boolean
-    ): List<Album> {
+    suspend fun fetchAndPersistPage(type: String, size: Int, offset: Int): List<Album> {
         val (u, t, s) = authManager.getAuthParams(forceRefresh = true)
         val response = api.getAlbumList2(u, t, s, type = type, size = size, offset = offset)
         response.response.ensureOk()
         val list = response.response.albumList2?.album ?: emptyList()
-        if (list.isNotEmpty() && !skipInsert) {
+        if (list.isNotEmpty()) {
             saveAlbumListChunk(listType = type, albums = list, offset = offset)
         }
         return list
@@ -52,19 +46,14 @@ internal class AlbumListSyncHelper(
             if (hasPaginationIssue) {
                 throw IncompletePaginationException("Overlapping album page at offset $offset")
             }
-            saveAlbumListChunk(
-                listType = type,
-                albums = albums,
-                offset = offset,
-                recordTempIds = recordTempIds
-            )
+            saveAlbumListChunk(listType = type, albums = albums, offset = offset, recordTempIds = recordTempIds)
             offset += albums.size
         }
     }
 
     suspend fun mergeAlbums(albums: List<Album>): List<AlbumEntity> {
         val existing = musicDao.getAlbumsByIds(albums.map { it.id }).associateBy { it.id }
-        return albums.map { album -> entityMapper.albumToEntity(album, existing[album.id]) }
+        return albums.map { album -> EntityMapper.albumToEntity(album, existing[album.id]) }
     }
 
     private suspend fun saveAlbumListChunk(
@@ -74,7 +63,6 @@ internal class AlbumListSyncHelper(
         recordTempIds: Boolean = false
     ) {
         val listItems = albums.mapIndexed { index, album -> AlbumListItemEntity(listType, album.id, index + offset) }
-
         runInTransaction {
             val albumEntities = mergeAlbums(albums)
             if (recordTempIds) {

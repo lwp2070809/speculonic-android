@@ -1,8 +1,10 @@
 package de.lwp2070809.speculonic.playback
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import de.lwp2070809.speculonic.SpeculonicApp
 import de.lwp2070809.speculonic.data.db.AppDatabase
+import de.lwp2070809.speculonic.data.db.dao.MusicDao
 import de.lwp2070809.speculonic.data.db.entities.PlaybackQueueEntity
 import de.lwp2070809.speculonic.data.prefs.PlaybackPrefs
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
@@ -22,6 +24,51 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
+
+internal data class RestoredPlaybackQueue(
+    val mediaItems: List<MediaItem>,
+    val startIndex: Int,
+    val startPosition: Long,
+    val queueTitle: String?,
+    val repeatMode: Int,
+    val shuffleMode: Boolean
+)
+
+internal suspend fun loadRestoredPlaybackQueue(
+    musicDao: MusicDao,
+    prefs: PlaybackPrefs,
+    repo: SubsonicRepository,
+    fallbackToLastSong: Boolean
+): RestoredPlaybackQueue = withContext(Dispatchers.IO) {
+    val savedQueue = musicDao.getPlaybackQueue()
+    val lastSongId = prefs.lastSongId.first().orEmpty()
+    val repeatMode = prefs.repeatMode.first()
+    val shuffleMode = prefs.shuffleMode.first()
+    val effectiveRepeat = if (shuffleMode && repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ALL else repeatMode
+    val queueTitle = prefs.lastQueueTitle.first()
+
+    val mediaItems = when {
+        savedQueue.isNotEmpty() -> savedQueue.map { it.toMediaItem(repo) }
+        fallbackToLastSong && lastSongId.isNotEmpty() ->
+            musicDao.getSongById(lastSongId)?.let { listOf(it.toMediaItem(repo)) } ?: emptyList()
+        else -> emptyList()
+    }
+    if (mediaItems.isEmpty()) {
+        return@withContext RestoredPlaybackQueue(emptyList(), 0, 0L, queueTitle, effectiveRepeat, shuffleMode)
+    }
+
+    val savedIndex = prefs.lastQueueIndex.first()
+    val lastPosition = prefs.lastPosition.first()
+    val effectiveIndex = if (savedIndex in mediaItems.indices && mediaItems[savedIndex].mediaId == lastSongId) {
+        savedIndex
+    } else {
+        val matchedIndex = mediaItems.indexOfFirst { it.mediaId == lastSongId }
+        if (matchedIndex != -1) matchedIndex else savedIndex.coerceIn(0, mediaItems.size - 1)
+    }
+    val effectivePosition = if (mediaItems.getOrNull(effectiveIndex)?.mediaId == lastSongId) lastPosition else 0L
+
+    RestoredPlaybackQueue(mediaItems, effectiveIndex, effectivePosition, queueTitle, effectiveRepeat, shuffleMode)
+}
 
 class PlaybackStatePersistence(
     private val serviceScope: CoroutineScope,
@@ -53,81 +100,31 @@ class PlaybackStatePersistence(
     private val lastPersistedGeneration = AtomicLong(0L)
 
     suspend fun restorePlaybackState(player: Player, repo: SubsonicRepository) {
-        withContext(Dispatchers.IO) {
-            val db = dbProvider() ?: return@withContext
-            val prefs = preferencesManagerProvider() ?: return@withContext
-            
-            val savedQueue = db.musicDao().getPlaybackQueue()
-            val lastRepeatMode = prefs.repeatMode.first()
-            val lastShuffleMode = prefs.shuffleMode.first()
-            val lastQueueTitle = prefs.lastQueueTitle.first()
+        val db = dbProvider() ?: return
+        val prefs = preferencesManagerProvider() ?: return
+        val restored = loadRestoredPlaybackQueue(db.musicDao(), prefs, repo, fallbackToLastSong = false)
 
-            val effectiveRepeatMode = if (lastShuffleMode && lastRepeatMode == Player.REPEAT_MODE_ONE) {
-                Player.REPEAT_MODE_ALL
-            } else {
-                lastRepeatMode
+        if (restored.mediaItems.isEmpty()) {
+            withContext(Dispatchers.Main) {
+                player.repeatMode = restored.repeatMode
+                player.shuffleModeEnabled = restored.shuffleMode
             }
-
-            if (savedQueue.isNotEmpty()) {
-                val mediaItems = savedQueue.map { it.toMediaItem(repo) }
-                val lastMediaId = prefs.lastSongId.first()
-                val savedIndex = prefs.lastQueueIndex.first()
-                val lastPosition = prefs.lastPosition.first()
-
-                val effectiveIndex = if (savedIndex in mediaItems.indices && mediaItems[savedIndex].mediaId == lastMediaId) {
-                    savedIndex
-                } else {
-                    val matchedIndex = mediaItems.indexOfFirst { it.mediaId == lastMediaId }
-                    if (matchedIndex != -1) matchedIndex else savedIndex.coerceIn(0, mediaItems.size - 1)
-                }
-                val effectivePosition = if (mediaItems.getOrNull(effectiveIndex)?.mediaId == lastMediaId) {
-                    lastPosition
-                } else {
-                    0L
-                }
-
-                applyRestoredQueue(
-                    player = player,
-                    mediaItems = mediaItems,
-                    queueTitle = lastQueueTitle,
-                    repeatMode = effectiveRepeatMode,
-                    shuffleMode = lastShuffleMode,
-                    effectiveIndex = effectiveIndex,
-                    effectivePosition = effectivePosition
-                )
-            } else {
-                withContext(Dispatchers.Main) {
-                    player.repeatMode = effectiveRepeatMode
-                    player.shuffleModeEnabled = lastShuffleMode
-                }
-            }
+            return
         }
-    }
 
-    private suspend fun applyRestoredQueue(
-        player: Player,
-        mediaItems: List<androidx.media3.common.MediaItem>,
-        queueTitle: String?,
-        repeatMode: Int,
-        shuffleMode: Boolean,
-        effectiveIndex: Int,
-        effectivePosition: Long
-    ) {
         try {
             withContext(Dispatchers.Main) {
-                onQueueTitleRestored(queueTitle)
-                player.repeatMode = repeatMode
-                player.shuffleModeEnabled = shuffleMode
-                player.setMediaItems(mediaItems, effectiveIndex, effectivePosition)
+                onQueueTitleRestored(restored.queueTitle)
+                player.repeatMode = restored.repeatMode
+                player.shuffleModeEnabled = restored.shuffleMode
+                player.setMediaItems(restored.mediaItems, restored.startIndex, restored.startPosition)
                 player.prepare()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             LogManager.e("PlaybackStatePersistence: Failed to restore playback state", e)
-            withContext(Dispatchers.Main) {
-                player.clearMediaItems()
-            }
+            withContext(Dispatchers.Main) { player.clearMediaItems() }
         }
     }
 
@@ -184,7 +181,7 @@ class PlaybackStatePersistence(
 
     fun savePlaybackQueue(player: Player) {
         val currentDb = dbProvider() ?: return
-        val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val mediaItems = List(player.mediaItemCount, player::getMediaItemAt)
 
         saveQueueJob?.cancel()
         saveQueueJob = serviceScope.launch(Dispatchers.IO) {

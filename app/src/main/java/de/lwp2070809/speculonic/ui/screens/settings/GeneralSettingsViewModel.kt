@@ -21,8 +21,8 @@ import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -63,53 +63,43 @@ class GeneralSettingsViewModel @Inject constructor(
     }
 
     private fun observeGeneralPreferences() {
-        viewModelScope.launch {
-            combine(
-                preferencesManager.mobilePlayAllowed,
-                preferencesManager.logLevel,
-                preferencesManager.themeMode,
-                preferencesManager.colorMode
-            ) { mobile, log, theme, color ->
-                _uiState.update { current ->
-                    current.copy(
-                        mobilePlayAllowed = mobile,
-                        logLevel = log,
-                        themeMode = theme,
-                        colorMode = color
-                    )
-                }
-            }.collect()
-        }
-        viewModelScope.launch {
-            combine(
-                preferencesManager.showOfflineToast,
-                preferencesManager.updateCheckInterval,
-                preferencesManager.autoOfflineOnMetered,
-                preferencesManager.playerBackgroundMode
-            ) { showToast, interval, autoOffline, bgMode ->
-                _uiState.update { current ->
-                    current.copy(
-                        showOfflineToast = showToast,
-                        updateCheckInterval = interval,
-                        autoOfflineOnMetered = autoOffline,
-                        playerBackgroundMode = bgMode
-                    )
-                }
-            }.collect()
-        }
+        combine(
+            preferencesManager.mobilePlayAllowed,
+            preferencesManager.logLevel,
+            preferencesManager.themeMode,
+            preferencesManager.colorMode
+        ) { mobile, log, theme, color ->
+            _uiState.update {
+                it.copy(mobilePlayAllowed = mobile, logLevel = log, themeMode = theme, colorMode = color)
+            }
+        }.launchIn(viewModelScope)
+        combine(
+            preferencesManager.showOfflineToast,
+            preferencesManager.updateCheckInterval,
+            preferencesManager.autoOfflineOnMetered,
+            preferencesManager.playerBackgroundMode
+        ) { showToast, interval, autoOffline, bgMode ->
+            _uiState.update {
+                it.copy(
+                    showOfflineToast = showToast,
+                    updateCheckInterval = interval,
+                    autoOfflineOnMetered = autoOffline,
+                    playerBackgroundMode = bgMode
+                )
+            }
+        }.launchIn(viewModelScope)
     }
 
-    fun updateThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { preferencesManager.saveThemeMode(mode) }
+    private fun launchSave(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
     }
 
-    fun updateColorMode(mode: ColorMode) {
-        viewModelScope.launch { preferencesManager.saveColorMode(mode) }
-    }
+    fun updateThemeMode(mode: ThemeMode) = launchSave { preferencesManager.saveThemeMode(mode) }
 
-    fun updatePlayerBackgroundMode(mode: PlayerBackgroundMode) {
-        viewModelScope.launch { preferencesManager.savePlayerBackgroundMode(mode) }
-    }
+    fun updateColorMode(mode: ColorMode) = launchSave { preferencesManager.saveColorMode(mode) }
+
+    fun updatePlayerBackgroundMode(mode: PlayerBackgroundMode) =
+        launchSave { preferencesManager.savePlayerBackgroundMode(mode) }
 
     fun setLanguage(option: LanguageOption) {
         val appLocale = if (option == LanguageOption.SYSTEM) {
@@ -121,9 +111,7 @@ class GeneralSettingsViewModel @Inject constructor(
         _uiState.update { it.copy(language = option) }
     }
 
-    fun refreshLanguage() {
-        _uiState.update { it.copy(language = getCurrentLanguageOption()) }
-    }
+    fun refreshLanguage() = _uiState.update { it.copy(language = getCurrentLanguageOption()) }
 
     private fun getCurrentLanguageOption(): LanguageOption {
         val currentLocales = AppCompatDelegate.getApplicationLocales()
@@ -136,31 +124,23 @@ class GeneralSettingsViewModel @Inject constructor(
         }
     }
 
-    fun updateMobilePlayAllowed(allowed: Boolean) {
-        viewModelScope.launch {
-            preferencesManager.saveMobilePlayAllowed(allowed)
-            downloadManagerHelper.updateRequirements(allowed)
-        }
+    fun updateMobilePlayAllowed(allowed: Boolean) = launchSave {
+        preferencesManager.saveMobilePlayAllowed(allowed)
+        downloadManagerHelper.updateRequirements(allowed)
     }
 
-    fun updateAutoOfflineOnMetered(enabled: Boolean) {
-        viewModelScope.launch { preferencesManager.saveAutoOfflineOnMetered(enabled) }
+    fun updateAutoOfflineOnMetered(enabled: Boolean) =
+        launchSave { preferencesManager.saveAutoOfflineOnMetered(enabled) }
+
+    fun updateShowOfflineToast(show: Boolean) = launchSave { preferencesManager.saveShowOfflineToast(show) }
+
+    fun updateLogLevel(level: LogLevel) = launchSave {
+        preferencesManager.saveLogLevel(level)
+        LogManager.setMinLevel(level)
     }
 
-    fun updateShowOfflineToast(show: Boolean) {
-        viewModelScope.launch { preferencesManager.saveShowOfflineToast(show) }
-    }
-
-    fun updateLogLevel(level: LogLevel) {
-        viewModelScope.launch {
-            preferencesManager.saveLogLevel(level)
-            LogManager.setMinLevel(level)
-        }
-    }
-
-    fun updateUpdateCheckInterval(interval: UpdateCheckInterval) {
-        viewModelScope.launch { preferencesManager.saveUpdateCheckInterval(interval) }
-    }
+    fun updateUpdateCheckInterval(interval: UpdateCheckInterval) =
+        launchSave { preferencesManager.saveUpdateCheckInterval(interval) }
 
     fun checkForUpdatesManually() {
         if (_uiState.value.isCheckingUpdate) return
@@ -191,11 +171,7 @@ class GeneralSettingsViewModel @Inject constructor(
         }
     }
 
-    fun dismissManualUpdateDialog() {
-        _uiState.update { it.copy(manualUpdateResult = null) }
-    }
+    fun dismissManualUpdateDialog() = _uiState.update { it.copy(manualUpdateResult = null) }
 
-    fun openBrowser(url: String) {
-        updateManager.openBrowser(url)
-    }
+    fun openBrowser(url: String) = updateManager.openBrowser(url)
 }

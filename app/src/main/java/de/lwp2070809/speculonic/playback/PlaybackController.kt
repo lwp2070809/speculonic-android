@@ -111,7 +111,6 @@ class PlaybackController @Inject constructor(
     val currentPosition = _currentPosition.asStateFlow()
 
     private val _isSessionReady = MutableStateFlow(false)
-    val isSessionReady = _isSessionReady.asStateFlow()
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var progressJob: Job? = null
@@ -321,20 +320,8 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    private fun getEffectiveDuration(controller: Player, mediaItem: MediaItem? = controller.currentMediaItem): Long {
-        val rawDuration = controller.duration
-        if (rawDuration > 0L && rawDuration != androidx.media3.common.C.TIME_UNSET) {
-            return rawDuration
-        }
-        val metaDuration = mediaItem?.mediaMetadata?.durationMs
-        if (metaDuration != null && metaDuration > 0L && metaDuration != androidx.media3.common.C.TIME_UNSET) {
-            return metaDuration
-        }
-        val extrasDuration = mediaItem?.mediaMetadata?.extras?.getLong("durationMs", 0L) ?: 0L
-        if (extrasDuration > 0L) {
-            return extrasDuration
-        }
-        return 0L
+    private fun MediaController.sendAction(action: String, args: android.os.Bundle = android.os.Bundle.EMPTY) {
+        sendCustomCommand(androidx.media3.session.SessionCommand(action, android.os.Bundle.EMPTY), args)
     }
 
     private fun updatePosition() {
@@ -353,7 +340,7 @@ class PlaybackController @Inject constructor(
         }
 
         val timerChanged = kotlin.math.abs(remainingMillis - currentState.sleepTimerRemainingMillis) >= 1000L
-        val effectiveDur = getEffectiveDuration(controller)
+        val effectiveDur = resolveEffectiveDuration(controller.duration, controller.currentMediaItem)
         val durationChanged = effectiveDur > 0L && effectiveDur != currentState.duration
         if (timerChanged || durationChanged) {
             _playbackState.value = currentState.copy(
@@ -367,21 +354,15 @@ class PlaybackController @Inject constructor(
     private fun updateState(events: Player.Events? = null) {
         val controller = controller ?: return
         val currentMediaItem = controller.currentMediaItem
-        
+
         val queue = if (events == null || events.contains(Player.EVENT_TIMELINE_CHANGED)) {
-            val newQueue = mutableListOf<MediaItem>()
-            for (i in 0 until controller.mediaItemCount) {
-                newQueue.add(controller.getMediaItemAt(i))
-            }
-            newQueue
+            List(controller.mediaItemCount, controller::getMediaItemAt)
         } else {
             _playbackState.value.currentQueue
         }
 
-        val extras = currentMediaItem?.mediaMetadata?.extras
-        val artworkId = extras?.getString("coverArtId")
-        val realTitle = extras?.getString("realTitle") ?: currentMediaItem?.mediaMetadata?.title?.toString() ?: ""
-        val realArtist = extras?.getString("realArtist") ?: currentMediaItem?.mediaMetadata?.artist?.toString() ?: ""
+        val metadata = currentMediaItem?.mediaMetadata
+        val artworkId = metadata?.extras?.getString("coverArtId")
         val sessionExtras = controller.sessionExtras
         val queueTitle = sessionExtras.getString("queueTitle")
 
@@ -390,11 +371,7 @@ class PlaybackController @Inject constructor(
         val deadlineRealtime = sessionExtras.getLong("sleepTimerDeadlineRealtime", 0L)
         val songsRemaining = sessionExtras.getInt("sleepTimerSongsRemaining", 0)
         val timerMode = SleepTimerMode.fromName(timerModeStr)
-        if (timerMode == SleepTimerMode.TIME && deadlineRealtime > 0L) {
-            sleepTimerDeadlineRealtime = deadlineRealtime
-        } else {
-            sleepTimerDeadlineRealtime = 0L
-        }
+        sleepTimerDeadlineRealtime = if (timerMode == SleepTimerMode.TIME && deadlineRealtime > 0L) deadlineRealtime else 0L
         val remainingMillis = if (timerMode == SleepTimerMode.TIME && sleepTimerDeadlineRealtime > 0L) {
             (sleepTimerDeadlineRealtime - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         } else {
@@ -406,14 +383,14 @@ class PlaybackController @Inject constructor(
 
         _playbackState.value = _playbackState.value.copy(
             currentSongId = currentMediaItem?.mediaId ?: "",
-            currentSongTitle = realTitle,
-            currentArtist = realArtist,
-            artworkUri = CoverArtKeyUtils.stripVolatileParams(currentMediaItem?.mediaMetadata?.artworkUri),
+            currentSongTitle = metadata.realTitle,
+            currentArtist = metadata.realArtist,
+            artworkUri = CoverArtKeyUtils.stripVolatileParams(metadata?.artworkUri),
             artworkId = artworkId,
             isPlaying = controller.isPlaying,
             showPauseButton = controller.showsPauseButton(),
             currentPosition = pos,
-            duration = getEffectiveDuration(controller, currentMediaItem),
+            duration = resolveEffectiveDuration(controller.duration, currentMediaItem),
             repeatMode = controller.repeatMode,
             shuffleModeEnabled = controller.shuffleModeEnabled,
             currentQueue = queue,
@@ -430,10 +407,9 @@ class PlaybackController @Inject constructor(
         _playbackState.value = _playbackState.value.copy(queueTitle = queueTitle)
         executeWhenReady { controller ->
             scope.launch {
-                val bundle = android.os.Bundle().apply { putString("queueTitle", queueTitle) }
-                controller.sendCustomCommand(
-                    androidx.media3.session.SessionCommand("SET_QUEUE_TITLE", android.os.Bundle.EMPTY),
-                    bundle
+                controller.sendAction(
+                    "SET_QUEUE_TITLE",
+                    android.os.Bundle().apply { putString("queueTitle", queueTitle) }
                 )
 
                 when (shuffle) {
@@ -469,20 +445,10 @@ class PlaybackController @Inject constructor(
                         controller.shuffleModeEnabled = effectiveShuffleMode
                     }
                 }
-                
+
                 controller.setMediaItems(mediaItems, startIndex, 0L)
                 controller.prepare()
                 controller.play()
-            }
-        }
-    }
-
-
-    fun addMediaItems(mediaItems: List<MediaItem>) {
-        executeWhenReady { controller ->
-            controller.addMediaItems(mediaItems)
-            if (controller.playbackState == Player.STATE_IDLE) {
-                controller.prepare()
             }
         }
     }
@@ -497,110 +463,40 @@ class PlaybackController @Inject constructor(
     /**
      * 恢复完整持久化播放队列并开始播放，仅当队列历史为空时回退恢复最后一首单曲。
      */
-    suspend fun restoreQueueAndPlay(playWhenReady: Boolean = true): Boolean {
-        return try {
-            val loadedData = loadRestorePayload() ?: return false
+    suspend fun restoreQueueAndPlay(playWhenReady: Boolean = true): Boolean = try {
+        val repo = repository.get()
+        repo.ensureConfigured()
+        val loaded = loadRestoredPlaybackQueue(musicDao, preferencesManager, repo, fallbackToLastSong = true)
+        if (loaded.mediaItems.isEmpty()) {
+            false
+        } else {
             var restored = false
             executeOnControllerAsync { ctrl ->
                 if (ctrl.mediaItemCount == 0) {
-                    val titleBundle = android.os.Bundle().apply { putString("queueTitle", loadedData.queueTitle) }
-                    ctrl.sendCustomCommand(
-                        androidx.media3.session.SessionCommand("SET_QUEUE_TITLE", android.os.Bundle.EMPTY),
-                        titleBundle
+                    ctrl.sendAction(
+                        "SET_QUEUE_TITLE",
+                        android.os.Bundle().apply { putString("queueTitle", loaded.queueTitle) }
                     )
-                    ctrl.repeatMode = loadedData.repeatMode
-                    ctrl.shuffleModeEnabled = loadedData.shuffleMode
-                    ctrl.setMediaItems(loadedData.mediaItems, loadedData.startIndex, loadedData.startPosition)
+                    ctrl.repeatMode = loaded.repeatMode
+                    ctrl.shuffleModeEnabled = loaded.shuffleMode
+                    ctrl.setMediaItems(loaded.mediaItems, loaded.startIndex, loaded.startPosition)
                     ctrl.prepare()
                 }
-                if (playWhenReady) {
-                    ctrl.play()
-                }
+                if (playWhenReady) ctrl.play()
                 restored = true
             }
             restored
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            LogManager.w("PlaybackController: restoreQueueAndPlay failed: ${e.message}", e)
-            false
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        LogManager.w("PlaybackController: restoreQueueAndPlay failed: ${e.message}", e)
+        false
     }
 
-    private suspend fun loadRestorePayload(): RestorePayload? = withContext(Dispatchers.IO) {
-        val repo = repository.get()
-        repo.ensureConfigured()
-
-        val savedQueue = musicDao.getPlaybackQueue()
-        val lastSongId = preferencesManager.lastSongId.first() ?: ""
-        val mediaItems = resolveRestoredMediaItems(repo, savedQueue, lastSongId)
-        if (mediaItems.isEmpty()) return@withContext null
-
-        val savedIndex = preferencesManager.lastQueueIndex.first()
-        val lastPosition = preferencesManager.lastPosition.first()
-        val lastQueueTitle = preferencesManager.lastQueueTitle.first()
-        val repeatMode = preferencesManager.repeatMode.first()
-        val shuffleMode = preferencesManager.shuffleMode.first()
-        val effectiveRepeat = if (shuffleMode && repeatMode == Player.REPEAT_MODE_ONE) {
-            Player.REPEAT_MODE_ALL
-        } else {
-            repeatMode
-        }
-
-        val effectiveIndex = resolveEffectiveIndex(mediaItems, savedIndex, lastSongId)
-        val effectivePosition = if (mediaItems.getOrNull(effectiveIndex)?.mediaId == lastSongId) {
-            lastPosition
-        } else {
-            0L
-        }
-        RestorePayload(
-            mediaItems = mediaItems,
-            startIndex = effectiveIndex,
-            startPosition = effectivePosition,
-            queueTitle = lastQueueTitle,
-            repeatMode = effectiveRepeat,
-            shuffleMode = shuffleMode
-        )
-    }
-
-    private suspend fun resolveRestoredMediaItems(
-        repo: SubsonicRepository,
-        savedQueue: List<de.lwp2070809.speculonic.data.db.entities.SongEntity>,
-        lastSongId: String
-    ): List<MediaItem> {
-        if (savedQueue.isNotEmpty()) {
-            return savedQueue.map { it.toMediaItem(repo) }
-        }
-        if (lastSongId.isNotEmpty()) {
-            return musicDao.getSongById(lastSongId)?.let { listOf(it.toMediaItem(repo)) } ?: emptyList()
-        }
-        return emptyList()
-    }
-
-    private fun resolveEffectiveIndex(
-        mediaItems: List<MediaItem>,
-        savedIndex: Int,
-        lastSongId: String
-    ): Int {
-        if (savedIndex in mediaItems.indices && mediaItems[savedIndex].mediaId == lastSongId) {
-            return savedIndex
-        }
-        val matchedIndex = mediaItems.indexOfFirst { it.mediaId == lastSongId }
-        return if (matchedIndex != -1) matchedIndex else savedIndex.coerceIn(0, mediaItems.size - 1)
-    }
-
-    private data class RestorePayload(
-        val mediaItems: List<MediaItem>,
-        val startIndex: Int,
-        val startPosition: Long,
-        val queueTitle: String?,
-        val repeatMode: Int,
-        val shuffleMode: Boolean
-    )
-
-    fun skipToNext() {
+    private fun skipTrack(seek: (MediaController) -> Unit) {
         executeWhenReady { controller ->
-            controller.seekToNext()
+            seek(controller)
             if (controller.playbackState == Player.STATE_IDLE) {
                 controller.prepare()
                 controller.play()
@@ -608,15 +504,9 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    fun skipToPrevious() {
-        executeWhenReady { controller ->
-            controller.seekToPrevious()
-            if (controller.playbackState == Player.STATE_IDLE) {
-                controller.prepare()
-                controller.play()
-            }
-        }
-    }
+    fun skipToNext() = skipTrack { it.seekToNext() }
+
+    fun skipToPrevious() = skipTrack { it.seekToPrevious() }
     
     fun seekTo(position: Long) {
         executeWhenReady { controller ->
@@ -645,16 +535,11 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    fun setSleepTimer(minutes: Int) {
-        setSleepTimer(SleepTimerMode.TIME, minutes = minutes)
-    }
-
     fun setSleepTimer(mode: SleepTimerMode, minutes: Int = 0, songCount: Int = 0) {
         val totalMillis = minutes * 60 * 1000L
-        val deadline = if (mode == SleepTimerMode.TIME) {
+        sleepTimerDeadlineRealtime = if (mode == SleepTimerMode.TIME) {
             android.os.SystemClock.elapsedRealtime() + totalMillis
         } else 0L
-        sleepTimerDeadlineRealtime = deadline
 
         _playbackState.value = _playbackState.value.copy(
             sleepTimerRemainingMillis = totalMillis,
@@ -664,14 +549,13 @@ class PlaybackController @Inject constructor(
         )
 
         executeWhenReady { controller ->
-            val args = android.os.Bundle().apply {
-                putString("mode", mode.name)
-                putInt("minutes", minutes)
-                putInt("songCount", songCount)
-            }
-            controller.sendCustomCommand(
-                androidx.media3.session.SessionCommand("SET_SLEEP_TIMER", android.os.Bundle.EMPTY),
-                args
+            controller.sendAction(
+                "SET_SLEEP_TIMER",
+                android.os.Bundle().apply {
+                    putString("mode", mode.name)
+                    putInt("minutes", minutes)
+                    putInt("songCount", songCount)
+                }
             )
         }
     }
@@ -684,12 +568,7 @@ class PlaybackController @Inject constructor(
             sleepTimerMode = SleepTimerMode.OFF,
             sleepTimerSongsRemaining = 0
         )
-        executeWhenReady { controller ->
-            controller.sendCustomCommand(
-                androidx.media3.session.SessionCommand("CANCEL_SLEEP_TIMER", android.os.Bundle.EMPTY),
-                android.os.Bundle.EMPTY
-            )
-        }
+        executeWhenReady { it.sendAction("CANCEL_SLEEP_TIMER") }
     }
 
     fun skipToQueueItem(index: Int) {

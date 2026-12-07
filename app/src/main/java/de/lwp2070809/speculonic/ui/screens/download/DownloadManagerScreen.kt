@@ -4,28 +4,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -37,24 +32,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.offline.Download
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.data.DownloadTaskInfo
+import de.lwp2070809.speculonic.ui.components.EmptyStateView
 import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
@@ -116,106 +110,43 @@ fun DownloadManagerScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TextButton(
-                    onClick = {
-                        currentTasks
-                            .filter { it.state != androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING }
-                            .forEach { info ->
-                                downloadController.cancelDownloadTaskOnly(info.task.request.id)
-                            }
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier.weight(1f)
+                DownloadBatchActionButton(
+                    icon = painterResource(R.drawable.ic_symbol_clear_all),
+                    label = stringResource(R.string.clear_queue_keep_cache),
+                    emphasize = true
                 ) {
-                    Icon(
-                        painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_clear_all),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.clear_queue_keep_cache),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    currentTasks
+                        .filter { it.state != Download.STATE_DOWNLOADING }
+                        .forEach { downloadController.cancelDownloadTaskOnly(it.task.request.id) }
                 }
-
-                TextButton(
-                    onClick = {
-                        currentTasks.forEach { info ->
-                            if (info.state == Download.STATE_DOWNLOADING || info.state == Download.STATE_QUEUED) {
-                                downloadController.pauseDownload(info.task.request.id)
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
+                DownloadBatchActionButton(
+                    icon = painterResource(R.drawable.ic_symbol_pause),
+                    label = stringResource(R.string.pause_all)
                 ) {
-                    Icon(
-                        painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_pause),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.pause_all),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    currentTasks
+                        .filter { it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED }
+                        .forEach { downloadController.pauseDownload(it.task.request.id) }
                 }
-
-                TextButton(
-                    onClick = {
-                        currentTasks.forEach { info ->
-                            if (info.state == Download.STATE_STOPPED) {
-                                downloadController.resumeDownload(info.task.request.id)
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
+                DownloadBatchActionButton(
+                    icon = rememberVectorPainter(Icons.Default.PlayArrow),
+                    label = stringResource(R.string.resume_all)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.resume_all),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    currentTasks
+                        .filter { it.state == Download.STATE_STOPPED }
+                        .forEach { downloadController.resumeDownload(it.task.request.id) }
                 }
             }
 
             if (currentTasks.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            painter = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_download),
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        )
-                        Text(
-                            text = stringResource(R.string.no_download_tasks),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                    }
-                }
+                EmptyStateView(
+                    message = stringResource(R.string.no_download_tasks),
+                    icon = painterResource(R.drawable.ic_symbol_download),
+                    iconSize = 48.dp,
+                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    messageStyle = MaterialTheme.typography.bodyMedium,
+                    messageColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 340.dp),
@@ -224,7 +155,7 @@ fun DownloadManagerScreen(
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
                         top = 16.dp,
@@ -233,9 +164,7 @@ fun DownloadManagerScreen(
                 ) {
                     items(currentTasks, key = { it.task.request.id }) { info ->
                         DownloadTaskItem(
-                            task = info.task,
-                            progress = info.progress.coerceAtLeast(0f),
-                            state = info.state,
+                            info = info,
                             onPauseClick = { downloadController.pauseDownload(info.task.request.id) },
                             onResumeClick = { downloadController.resumeDownload(info.task.request.id) },
                             onCancelClick = { downloadController.cancelDownloadTaskOnly(info.task.request.id) }
@@ -244,6 +173,28 @@ fun DownloadManagerScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.DownloadBatchActionButton(
+    icon: Painter,
+    label: String,
+    emphasize: Boolean = false,
+    onClick: () -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        colors = if (emphasize) {
+            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+        } else {
+            ButtonDefaults.textButtonColors()
+        },
+        modifier = Modifier.weight(1f)
+    ) {
+        Icon(painter = icon, contentDescription = null, modifier = Modifier.size(14.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(text = label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

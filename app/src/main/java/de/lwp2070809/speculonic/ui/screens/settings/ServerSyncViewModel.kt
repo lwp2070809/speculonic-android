@@ -14,7 +14,6 @@ import de.lwp2070809.speculonic.di.NetworkModule
 import de.lwp2070809.speculonic.domain.repository.SafetyGuardException
 import de.lwp2070809.speculonic.domain.repository.ServerCapabilities
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
-import de.lwp2070809.speculonic.domain.usecase.SyncAllDataUseCase
 import de.lwp2070809.speculonic.domain.usecase.TestConnectionUseCase
 import de.lwp2070809.speculonic.network.ServerReachableManager
 import de.lwp2070809.speculonic.network.ssl.DynamicSslTrustManager
@@ -25,13 +24,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,7 +39,6 @@ import java.net.URL
 import javax.inject.Inject
 
 private const val COVER_PROGRESS_THROTTLE_MS = 300L
-private const val SYNC_STOP_TIMEOUT_MS = 5000L
 
 internal fun SafetyGuardException.toUserMessage(context: Context): String {
     if (reason == SafetyGuardException.Reason.VERIFY_CANDIDATES_EXCEEDED) {
@@ -64,7 +61,6 @@ data class ServerSyncUiState(
     val serverCapabilities: ServerCapabilities? = null,
     val backgroundSyncEnabled: Boolean = true,
     val syncCoverArtOnForce: Boolean = false,
-    val isSaving: Boolean = false,
     val isTestingConnection: Boolean = false,
     val testConnectionResult: Pair<Boolean, String?>? = null,
     val urlError: String? = null,
@@ -72,7 +68,6 @@ data class ServerSyncUiState(
     val syncProgress: String? = null,
     val syncError: String? = null,
     val lastSyncTime: Long = 0L,
-    val showFirstSyncConfirm: Boolean = false,
     val safetyGuardMessage: String? = null,
     val safetyGuardConfirmations: Set<SafetyGuardException.Reason> = emptySet(),
     val showForceSyncConfirm: Boolean = false
@@ -83,7 +78,6 @@ class ServerSyncViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesManager: PreferencesManager,
     private val repository: SubsonicRepository,
-    private val syncAllDataUseCase: SyncAllDataUseCase,
     private val testConnectionUseCase: TestConnectionUseCase,
     private val database: AppDatabase,
     private val cacheOperations: CacheOperations
@@ -91,12 +85,6 @@ class ServerSyncViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ServerSyncUiState())
     val uiState: StateFlow<ServerSyncUiState> = _uiState.asStateFlow()
-
-    val isSyncing: StateFlow<Boolean> = preferencesManager.isSyncing.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(SYNC_STOP_TIMEOUT_MS),
-        initialValue = false
-    )
 
     private var syncJob: Job? = null
     private var testConnectionJob: Job? = null
@@ -107,65 +95,45 @@ class ServerSyncViewModel @Inject constructor(
     }
 
     private fun observeServerConnectionPrefs() {
-        viewModelScope.launch {
-            combine(
-                preferencesManager.serverUrl,
-                preferencesManager.username,
-                preferencesManager.password,
-                preferencesManager.serverCapabilities,
-                preferencesManager.allowInsecureConnections
-            ) { url, user, pass, caps, allowInsecure ->
-                _uiState.update { current ->
-                    current.copy(
-                        serverUrl = url,
-                        username = user,
-                        password = pass,
-                        serverCapabilities = caps,
-                        allowInsecureConnections = allowInsecure
-                    )
-                }
-            }.collect()
-        }
-        viewModelScope.launch {
-            preferencesManager.credentialsResetWarning.collect { hasWarning ->
-                _uiState.update { current ->
-                    current.copy(credentialsResetWarning = hasWarning)
-                }
+        combine(
+            preferencesManager.serverUrl,
+            preferencesManager.username,
+            preferencesManager.password,
+            preferencesManager.serverCapabilities,
+            preferencesManager.allowInsecureConnections
+        ) { url, user, pass, caps, allowInsecure ->
+            _uiState.update {
+                it.copy(
+                    serverUrl = url,
+                    username = user,
+                    password = pass,
+                    serverCapabilities = caps,
+                    allowInsecureConnections = allowInsecure
+                )
             }
-        }
+        }.launchIn(viewModelScope)
+        preferencesManager.credentialsResetWarning
+            .onEach { hasWarning -> _uiState.update { it.copy(credentialsResetWarning = hasWarning) } }
+            .launchIn(viewModelScope)
     }
 
     private fun observeSyncPrefs() {
-        viewModelScope.launch {
-            combine(
-                preferencesManager.backgroundSyncEnabled,
-                preferencesManager.syncCoverArtOnForce
-            ) { bgSync, syncCover ->
-                _uiState.update { current ->
-                    current.copy(
-                        backgroundSyncEnabled = bgSync,
-                        syncCoverArtOnForce = syncCover
-                    )
-                }
-            }.collect()
-        }
-        viewModelScope.launch {
-            combine(
-                preferencesManager.isSyncing,
-                preferencesManager.syncProgress,
-                preferencesManager.syncError,
-                preferencesManager.lastSyncTime
-            ) { syncing, progress, error, lastSync ->
-                _uiState.update { current ->
-                    current.copy(
-                        isSyncing = syncing,
-                        syncProgress = progress,
-                        syncError = error,
-                        lastSyncTime = lastSync
-                    )
-                }
-            }.collect()
-        }
+        combine(
+            preferencesManager.backgroundSyncEnabled,
+            preferencesManager.syncCoverArtOnForce
+        ) { bgSync, syncCover ->
+            _uiState.update { it.copy(backgroundSyncEnabled = bgSync, syncCoverArtOnForce = syncCover) }
+        }.launchIn(viewModelScope)
+        combine(
+            preferencesManager.isSyncing,
+            preferencesManager.syncProgress,
+            preferencesManager.syncError,
+            preferencesManager.lastSyncTime
+        ) { syncing, progress, error, lastSync ->
+            _uiState.update {
+                it.copy(isSyncing = syncing, syncProgress = progress, syncError = error, lastSyncTime = lastSync)
+            }
+        }.launchIn(viewModelScope)
     }
 
     suspend fun getLibraryCounts() = database.musicDao().getLibraryCounts()
@@ -268,7 +236,7 @@ class ServerSyncViewModel @Inject constructor(
         syncCoverArt: Boolean,
         allowInsecureConnections: Boolean
     ) {
-        _uiState.update { it.copy(isSaving = true, isTestingConnection = false, urlError = null, testConnectionResult = null) }
+        _uiState.update { it.copy(isTestingConnection = false, urlError = null, testConnectionResult = null) }
         try {
             val (oldUrl, oldUser) = preferencesManager.readServerIdentity()
             val oldFingerprint = preferencesManager.readLastAccountFingerprint()
@@ -314,8 +282,6 @@ class ServerSyncViewModel @Inject constructor(
             withContext(Dispatchers.Main) {
                 Toast.makeText(context, context.getString(R.string.server_save_retry, detail), Toast.LENGTH_LONG).show()
             }
-        } finally {
-            _uiState.update { it.copy(isSaving = false) }
         }
     }
 
@@ -380,17 +346,9 @@ class ServerSyncViewModel @Inject constructor(
         viewModelScope.launch { preferencesManager.saveSyncCoverArtOnForce(enabled) }
     }
 
-    fun cancelFirstSync() {
-        _uiState.update { it.copy(showFirstSyncConfirm = false) }
-    }
+    fun requestForceSync() = _uiState.update { it.copy(showForceSyncConfirm = true) }
 
-    fun requestForceSync() {
-        _uiState.update { it.copy(showForceSyncConfirm = true) }
-    }
-
-    fun cancelForceSync() {
-        _uiState.update { it.copy(showForceSyncConfirm = false) }
-    }
+    fun cancelForceSync() = _uiState.update { it.copy(showForceSyncConfirm = false) }
 
     fun confirmForceSync() {
         _uiState.update { it.copy(showForceSyncConfirm = false) }
@@ -402,9 +360,8 @@ class ServerSyncViewModel @Inject constructor(
         if (confirmations.isNotEmpty()) performFullSync(confirmedGuards = confirmations, isForced = true)
     }
 
-    fun cancelSafetyGuard() {
+    fun cancelSafetyGuard() =
         _uiState.update { it.copy(safetyGuardMessage = null, safetyGuardConfirmations = emptySet()) }
-    }
 
     private suspend fun performCoverArtSyncInternal() {
         try {
@@ -438,7 +395,7 @@ class ServerSyncViewModel @Inject constructor(
         isForced: Boolean = false,
         syncCoverArt: Boolean = false
     ) {
-        _uiState.update { it.copy(showFirstSyncConfirm = false, safetyGuardConfirmations = emptySet()) }
+        _uiState.update { it.copy(safetyGuardConfirmations = emptySet()) }
         val previousSyncJob = syncJob
         syncJob = viewModelScope.launch(Dispatchers.IO) {
             previousSyncJob?.cancelAndJoin()
@@ -449,7 +406,7 @@ class ServerSyncViewModel @Inject constructor(
                 preferencesManager.saveSyncError(null)
                 preferencesManager.saveIsSyncing(true)
                 preferencesManager.saveSyncProgress(context.getString(R.string.sync_preparing))
-                syncAllDataUseCase(
+                repository.syncAllData(
                     forceRefresh = isForced,
                     ignoreLastModified = isForced,
                     confirmedGuards = confirmedGuards,

@@ -13,9 +13,6 @@ interface AlbumDao {
     @Upsert
     suspend fun insertAlbums(albums: List<AlbumEntity>)
 
-    @Query("SELECT COUNT(*) FROM albums")
-    suspend fun getAlbumsCount(): Int
-
     @Query("SELECT * FROM albums ORDER BY name ASC")
     fun getAllAlbumsFlow(): Flow<List<AlbumEntity>>
 

@@ -1,49 +1,36 @@
 package de.lwp2070809.speculonic.ui.screens.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import androidx.core.net.toUri
-import androidx.compose.foundation.background
+import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.lwp2070809.speculonic.BuildConfig
 import de.lwp2070809.speculonic.R
-import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
+import de.lwp2070809.speculonic.data.UpdateCheckInterval
 import de.lwp2070809.speculonic.ui.components.TopBarState
-import de.lwp2070809.speculonic.ui.screens.settings.components.BindSettingsTopBar
-
-
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.draw.alpha
 import de.lwp2070809.speculonic.ui.components.UpdateChangelogDialog
+import de.lwp2070809.speculonic.ui.screens.settings.components.BindSettingsTopBar
+import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsDropdown
+import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsPageColumn
+import de.lwp2070809.speculonic.util.LogManager
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutSettings(
     viewModel: GeneralSettingsViewModel,
@@ -52,124 +39,71 @@ fun AboutSettings(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val title = stringResource(R.string.about)
-    BindSettingsTopBar(topBarState = topBarState, title = title)
+    BindSettingsTopBar(topBarState = topBarState, title = stringResource(R.string.about))
 
-    
     val versionName = remember {
         try {
             context.packageManager.getPackageInfo(
                 context.packageName,
-                android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                PackageManager.PackageInfoFlags.of(0)
             ).versionName
-        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-            de.lwp2070809.speculonic.util.LogManager.w("AboutSettings: Package info unavailable", e)
+        } catch (e: PackageManager.NameNotFoundException) {
+            LogManager.w("AboutSettings: Package info unavailable", e)
             "1.0"
         } ?: "1.0"
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(top = 16.dp, bottom = 16.dp + LocalMiniPlayerBottomInset.current)
-    ) {
-        
-        val isGithubUpdateEnabled =
-            de.lwp2070809.speculonic.BuildConfig.FLAVOR == "github" &&
-                de.lwp2070809.speculonic.BuildConfig.UPDATE_CHECK_ENABLED
+    SettingsPageColumn {
+        val isGithubUpdateEnabled = BuildConfig.FLAVOR == "github" && BuildConfig.UPDATE_CHECK_ENABLED
         ListItem(
             supportingContent = { Text(versionName) },
             trailingContent = if (isGithubUpdateEnabled) {
                 {
-                    val isChecking = uiState.isCheckingUpdate
                     TextButton(
-                        onClick = { viewModel.checkForUpdatesManually() },
-                        enabled = !isChecking && isEffectivelyOnline,
+                        onClick = viewModel::checkForUpdatesManually,
+                        enabled = !uiState.isCheckingUpdate && isEffectivelyOnline,
                         modifier = Modifier.alpha(if (isEffectivelyOnline) 1.0f else 0.38f)
                     ) {
-                        if (isChecking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
+                        if (uiState.isCheckingUpdate) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
                             Text(stringResource(R.string.check_for_updates))
                         }
                     }
                 }
-            } else null
+            } else {
+                null
+            }
         ) { Text(stringResource(R.string.version)) }
 
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-        
-        if (de.lwp2070809.speculonic.BuildConfig.UPDATE_CHECK_ENABLED) {
-            var expandedUpdateCheck by remember { mutableStateOf(false) }
-            val updateCheckIntervals = de.lwp2070809.speculonic.data.UpdateCheckInterval.entries
 
-            ExposedDropdownMenuBox(
-                expanded = expandedUpdateCheck,
-                onExpandedChange = { expandedUpdateCheck = !expandedUpdateCheck },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                OutlinedTextField(
-                    value = when (uiState.updateCheckInterval) {
-                        de.lwp2070809.speculonic.data.UpdateCheckInterval.STARTUP -> stringResource(R.string.update_check_startup)
-                        de.lwp2070809.speculonic.data.UpdateCheckInterval.DAILY -> stringResource(R.string.update_check_daily)
-                        de.lwp2070809.speculonic.data.UpdateCheckInterval.WEEKLY -> stringResource(R.string.update_check_weekly)
-                        de.lwp2070809.speculonic.data.UpdateCheckInterval.DISABLED -> stringResource(R.string.update_check_disabled)
-                    },
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(stringResource(R.string.check_for_updates)) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedUpdateCheck) },
-                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, true)
-                )
-                ExposedDropdownMenu(
-                    expanded = expandedUpdateCheck,
-                    onDismissRequest = { expandedUpdateCheck = false }
-                ) {
-                    updateCheckIntervals.forEach { interval ->
-                        val textRes = when (interval) {
-                            de.lwp2070809.speculonic.data.UpdateCheckInterval.STARTUP -> R.string.update_check_startup
-                            de.lwp2070809.speculonic.data.UpdateCheckInterval.DAILY -> R.string.update_check_daily
-                            de.lwp2070809.speculonic.data.UpdateCheckInterval.WEEKLY -> R.string.update_check_weekly
-                            de.lwp2070809.speculonic.data.UpdateCheckInterval.DISABLED -> R.string.update_check_disabled
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(textRes)) },
-                            onClick = {
-                                viewModel.updateUpdateCheckInterval(interval)
-                                expandedUpdateCheck = false
-                            },
-                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
-                        )
-                    }
-                }
-            }
+        if (BuildConfig.UPDATE_CHECK_ENABLED) {
+            SettingsDropdown(
+                label = stringResource(R.string.check_for_updates),
+                selectedOption = uiState.updateCheckInterval,
+                options = listOf(
+                    UpdateCheckInterval.STARTUP to stringResource(R.string.update_check_startup),
+                    UpdateCheckInterval.DAILY to stringResource(R.string.update_check_daily),
+                    UpdateCheckInterval.WEEKLY to stringResource(R.string.update_check_weekly),
+                    UpdateCheckInterval.DISABLED to stringResource(R.string.update_check_disabled)
+                ),
+                onOptionSelected = viewModel::updateUpdateCheckInterval,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
         }
 
-        
-        ListItem(
-            supportingContent = { Text("AGPL-3.0") }
-        ) { Text(stringResource(R.string.license)) }
-
+        ListItem(supportingContent = { Text("AGPL-3.0") }) { Text(stringResource(R.string.license)) }
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-        
         ListItem(
             supportingContent = { Text("https://github.com/lwp2070809/speculonic-android") },
             modifier = Modifier.clickable {
                 try {
-                    val intent = Intent(Intent.ACTION_VIEW, "https://github.com/lwp2070809/speculonic-android".toUri())
-                    context.startActivity(intent)
-                } catch (e: android.content.ActivityNotFoundException) {
-                    de.lwp2070809.speculonic.util.LogManager.w("AboutSettings: No browser available for repository URL", e)
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/lwp2070809/speculonic-android".toUri()))
+                } catch (e: ActivityNotFoundException) {
+                    LogManager.w("AboutSettings: No browser available for repository URL", e)
                 }
             }
         ) { Text(stringResource(R.string.github_repository)) }
@@ -182,7 +116,7 @@ fun AboutSettings(
                 viewModel.openBrowser(result.url)
                 viewModel.dismissManualUpdateDialog()
             },
-            onDismiss = { viewModel.dismissManualUpdateDialog() }
+            onDismiss = viewModel::dismissManualUpdateDialog
         )
     }
 }

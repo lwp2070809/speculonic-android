@@ -112,6 +112,7 @@
     <string name="not_configured">未配置</string>
     <string name="configure_saf">配置 SAF 目录</string>
     <string name="saf_permission_expired">SAF 目录授权已过期，请重新配置目录。</string>
+    <string name="saf_permission_persist_failed">无法获取所选目录的持久访问权限，请重新选择其他目录。</string>
     <string name="reset">重置</string>
     <string name="external_usage">外部占用: %1$s</string>
     <string name="scan_local_files">扫描本地文件</string>

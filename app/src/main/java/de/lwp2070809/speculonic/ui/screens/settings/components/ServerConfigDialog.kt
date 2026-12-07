@@ -31,7 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +38,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import de.lwp2070809.speculonic.ui.components.ConfirmDialog
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.runtime.snapshotFlow
@@ -214,58 +216,26 @@ fun ServerConfigDialog(
                 
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(SettingsConstants.SPACER_HEIGHT_MEDIUM))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.sync_cover_art_option_title),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.sync_cover_art_option_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(SettingsConstants.SPACER_HEIGHT_MEDIUM))
-                    Switch(
-                        checked = syncCoverArt,
-                        onCheckedChange = { syncCoverArt = it }
-                    )
-                }
+                DialogSwitchRow(
+                    title = stringResource(R.string.sync_cover_art_option_title),
+                    description = stringResource(R.string.sync_cover_art_option_desc),
+                    checked = syncCoverArt,
+                    onCheckedChange = { syncCoverArt = it }
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.allow_insecure_connections),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.allow_insecure_connections_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = allowInsecureConnections,
-                        onCheckedChange = { isChecked ->
-                            if (isChecked) {
-                                showInsecureWarning = true
-                            } else {
-                                allowInsecureConnections = false
-                                clearTransientFeedback()
-                            }
+                DialogSwitchRow(
+                    title = stringResource(R.string.allow_insecure_connections),
+                    description = stringResource(R.string.allow_insecure_connections_description),
+                    checked = allowInsecureConnections,
+                    onCheckedChange = { isChecked ->
+                        if (isChecked) {
+                            showInsecureWarning = true
+                        } else {
+                            allowInsecureConnections = false
+                            clearTransientFeedback()
                         }
-                    )
-                }
+                    }
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(8.dp))
@@ -286,24 +256,17 @@ fun ServerConfigDialog(
                             Text(stringResource(R.string.test_connection))
                         }
                     }
-                    
+
                     AnimatedVisibility(visible = uiState.testConnectionResult != null) {
-                        val result = uiState.testConnectionResult
-                        if (result != null) {
+                        uiState.testConnectionResult?.let { result ->
                             Icon(
                                 painter = if (result.first) {
-                                    androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Default.CheckCircle)
+                                    rememberVectorPainter(Icons.Default.CheckCircle)
                                 } else {
-                                    androidx.compose.ui.res.painterResource(
-                                        id = de.lwp2070809.speculonic.R.drawable.ic_symbol_error
-                                    )
+                                    painterResource(R.drawable.ic_symbol_error)
                                 },
                                 contentDescription = null,
-                                tint = if (result.first) {
-                                    SpeculonicTheme.extendedColors.success
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
+                                tint = if (result.first) SpeculonicTheme.extendedColors.success else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(start = 8.dp)
                             )
                         }
@@ -353,24 +316,38 @@ fun ServerConfigDialog(
     )
 
     if (showInsecureWarning) {
-        AlertDialog(
-            onDismissRequest = { showInsecureWarning = false },
-            title = { Text(stringResource(R.string.warning_title)) },
-            text = { Text(stringResource(R.string.allow_insecure_connections_warning_message), color = MaterialTheme.colorScheme.error) },
-            confirmButton = {
-                TextButton(onClick = {
-                    allowInsecureConnections = true
-                    clearTransientFeedback()
-                    showInsecureWarning = false
-                }) {
-                    Text(stringResource(R.string.confirm), color = MaterialTheme.colorScheme.error)
-                }
+        ConfirmDialog(
+            title = stringResource(R.string.warning_title),
+            message = stringResource(R.string.allow_insecure_connections_warning_message),
+            isDestructive = true,
+            messageIsError = true,
+            onConfirm = {
+                allowInsecureConnections = true
+                clearTransientFeedback()
+                showInsecureWarning = false
             },
-            dismissButton = {
-                TextButton(onClick = { showInsecureWarning = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
+            onDismiss = { showInsecureWarning = false }
         )
+    }
+}
+
+@Composable
+private fun DialogSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyMedium)
+            Text(text = description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

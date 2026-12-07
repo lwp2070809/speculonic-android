@@ -2,11 +2,11 @@ package de.lwp2070809.speculonic.ui.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.RemoteViews
+import androidx.annotation.StringRes
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -21,14 +21,15 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
-import androidx.glance.appwidget.action.actionStartActivity
-import de.lwp2070809.speculonic.playback.PlaybackService
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -56,6 +57,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider as UnitColorProvider
 import de.lwp2070809.speculonic.MainActivity
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.playback.PlaybackService
 import de.lwp2070809.speculonic.util.LogManager
 
 /**
@@ -72,26 +74,21 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         val initialPrefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         // 若进程曾被强杀导致持久化的播放标志位残留为 true，在首次渲染前自愈修正为暂停态
         if ((initialPrefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false) && !PlaybackService.isServiceActive) {
-            updateAppWidgetState(context, id) { prefs ->
-                prefs[WidgetStateKeys.KEY_IS_PLAYING] = false
-            }
+            updateAppWidgetState(context, id) { it[WidgetStateKeys.KEY_IS_PLAYING] = false }
         }
         val initialArtworkUri = initialPrefs[WidgetStateKeys.KEY_ARTWORK_URI] ?: ""
         val initialSongId = initialPrefs[WidgetStateKeys.KEY_SONG_ID] ?: ""
 
-        // 阶段一：在会话启动时预热初始封面位图
         if (initialSongId.isNotEmpty() || initialArtworkUri.isNotEmpty()) {
             WidgetCoverLoader.loadCover(
                 context = context,
                 uriString = initialArtworkUri,
                 songId = initialSongId,
-                targetDp = COVER_PRELOAD_DP
+                targetDp = WidgetStateKeys.COVER_PRELOAD_DP
             )
         }
 
-        provideContent {
-            WidgetGlanceBody(context = context)
-        }
+        provideContent { WidgetGlanceBody(context = context) }
     }
 
     @Composable
@@ -104,16 +101,12 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         val isPlaying = (currentPrefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false) && PlaybackService.isServiceActive
         val currentSongId = currentPrefs[WidgetStateKeys.KEY_SONG_ID] ?: ""
         val currentArtworkUri = currentPrefs[WidgetStateKeys.KEY_ARTWORK_URI] ?: ""
-        val backgroundAlpha = currentPrefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: DEFAULT_BACKGROUND_ALPHA
-        val size = LocalSize.current
+        val backgroundAlpha =
+            currentPrefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
+        val isExpanded = LocalSize.current.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp
 
-        // 阶段二：纯内存 O(1) 瞬时查询，未命中优雅展示音符占位图，杜绝 Compose 组合期间的阻塞 IO 与外部状态变异
-        val currentCoverBitmap = WidgetCoverLoader.getCoverFromCache(
-            songId = currentSongId,
-            uriString = currentArtworkUri
-        )
-
-        // 与配置预览页一致，使用系统动态 surfaceContainerHighest 并叠加用户设定的卡片透明度
+        // 纯内存 O(1) 瞬时查询，杜绝 Compose 组合期间的阻塞 IO 与外部状态变异
+        val currentCoverBitmap = WidgetCoverLoader.getCoverFromCache(currentSongId, currentArtworkUri)
         val (daySurfaceHighest, nightSurfaceHighest) = remember(context) {
             dynamicLightColorScheme(context).surfaceContainerHighest to
                 dynamicDarkColorScheme(context).surfaceContainerHighest
@@ -143,22 +136,14 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             ) {
                 if (!isTrackAvailable) {
                     EmptyWidgetContent(context, cardClickAction)
-                } else if (size.width < EXPANDED_LAYOUT_MIN_WIDTH_DP.dp) {
-                    // 阈值以 270dp（约 4 格标准尺寸）为界限，在 1*3（标准模式）与 1*4（展开模式）之间自适应调节
-                    StandardWidgetContent(
-                        optimizedCover = currentCoverBitmap,
-                        title = title,
-                        artist = artist,
-                        isPlaying = isPlaying,
-                        onCardClick = cardClickAction
-                    )
                 } else {
-                    ExpandedWidgetContent(
+                    TrackWidgetContent(
                         optimizedCover = currentCoverBitmap,
                         title = title,
                         artist = artist,
                         album = album,
                         isPlaying = isPlaying,
+                        isExpanded = isExpanded,
                         onCardClick = cardClickAction
                     )
                 }
@@ -167,101 +152,26 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun StandardWidgetContent(
-        optimizedCover: Bitmap?,
-        title: String,
-        artist: String,
-        isPlaying: Boolean,
-        onCardClick: androidx.glance.action.Action
-    ) {
-        Row(
-            modifier = GlanceModifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 左侧媒体信息区（封面 + 歌曲标题 + 歌手）：显式绑定 onCardClick，直接消费点击事件，彻底根除点击标题误触为下一首的穿透 Bug
-            Row(
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .fillMaxHeight()
-                    .clickable(onCardClick),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WidgetCoverArt(optimizedCover, sizeDp = 46)
-                Spacer(modifier = GlanceModifier.width(8.dp))
-                Column(
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title.ifEmpty { "..." },
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = GlanceTheme.colors.primary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                    )
-                    if (artist.isNotEmpty()) {
-                        Text(
-                            text = artist,
-                            maxLines = 1,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.secondary,
-                                fontSize = 12.sp
-                            )
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = GlanceModifier.width(6.dp))
-
-            // 右侧播放与切歌控制组
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WidgetControlButton(
-                    iconRes = if (isPlaying) R.drawable.ic_symbol_pause else R.drawable.ic_symbol_play_arrow,
-                    contentDescription = if (isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
-                    onClick = actionRunCallback<WidgetPlayPauseAction>(
-                        actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to "play_pause")
-                    ),
-                    tintColor = GlanceTheme.colors.primary
-                )
-                Spacer(modifier = GlanceModifier.width(4.dp))
-                WidgetControlButton(
-                    iconRes = R.drawable.ic_symbol_skip_next,
-                    contentDescription = R.string.widget_action_next,
-                    onClick = actionRunCallback<WidgetNextAction>(
-                        actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to "next")
-                    ),
-                    tintColor = GlanceTheme.colors.onSurfaceVariant
-                )
-            }
-        }
-    }
-
-    @Composable
-    private fun ExpandedWidgetContent(
+    private fun TrackWidgetContent(
         optimizedCover: Bitmap?,
         title: String,
         artist: String,
         album: String,
         isPlaying: Boolean,
-        onCardClick: androidx.glance.action.Action
+        isExpanded: Boolean,
+        onCardClick: Action
     ) {
-        val subtitle = when {
-            artist.isNotEmpty() && album.isNotEmpty() -> "$artist • $album"
-            artist.isNotEmpty() -> artist
-            album.isNotEmpty() -> album
-            else -> ""
+        val subtitle = if (isExpanded) {
+            listOf(artist, album).filter(String::isNotEmpty).joinToString(" • ")
+        } else {
+            artist
         }
 
         Row(
             modifier = GlanceModifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 左侧媒体信息区（封面 + 歌曲标题 + 歌手/专辑）：显式绑定 onCardClick，直接消费点击事件
+            // 左侧媒体信息区显式绑定 onCardClick，直接消费点击事件，彻底根除点击标题误触切歌的穿透 Bug
             Row(
                 modifier = GlanceModifier
                     .defaultWeight()
@@ -269,8 +179,8 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                     .clickable(onCardClick),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                WidgetCoverArt(optimizedCover, sizeDp = 48)
-                Spacer(modifier = GlanceModifier.width(10.dp))
+                WidgetCoverArt(optimizedCover, sizeDp = if (isExpanded) 48 else 46)
+                Spacer(modifier = GlanceModifier.width(if (isExpanded) 10.dp else 8.dp))
                 Column(
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically
@@ -288,10 +198,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                         Text(
                             text = subtitle,
                             maxLines = 1,
-                            style = TextStyle(
-                                color = GlanceTheme.colors.secondary,
-                                fontSize = 12.sp
-                            )
+                            style = TextStyle(color = GlanceTheme.colors.secondary, fontSize = 12.sp)
                         )
                     }
                 }
@@ -299,42 +206,33 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
             Spacer(modifier = GlanceModifier.width(6.dp))
 
-            // 右侧播放控制组（上一首、播放/暂停、下一首）
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WidgetControlButton(
-                    iconRes = R.drawable.ic_symbol_skip_previous,
-                    contentDescription = R.string.widget_action_previous,
-                    onClick = actionRunCallback<WidgetPreviousAction>(
-                        actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to "previous")
-                    ),
-                    tintColor = GlanceTheme.colors.onSurfaceVariant
-                )
-                Spacer(modifier = GlanceModifier.width(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isExpanded) {
+                    WidgetControlButton(
+                        iconRes = R.drawable.ic_symbol_skip_previous,
+                        contentDescription = R.string.widget_action_previous,
+                        onClick = playbackAction(WidgetActionParams.ACTION_PREVIOUS)
+                    )
+                    Spacer(modifier = GlanceModifier.width(4.dp))
+                }
                 WidgetControlButton(
                     iconRes = if (isPlaying) R.drawable.ic_symbol_pause else R.drawable.ic_symbol_play_arrow,
                     contentDescription = if (isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
-                    onClick = actionRunCallback<WidgetPlayPauseAction>(
-                        actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to "play_pause")
-                    ),
+                    onClick = playbackAction(WidgetActionParams.ACTION_PLAY_PAUSE),
                     tintColor = GlanceTheme.colors.primary
                 )
                 Spacer(modifier = GlanceModifier.width(4.dp))
                 WidgetControlButton(
                     iconRes = R.drawable.ic_symbol_skip_next,
                     contentDescription = R.string.widget_action_next,
-                    onClick = actionRunCallback<WidgetNextAction>(
-                        actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to "next")
-                    ),
-                    tintColor = GlanceTheme.colors.onSurfaceVariant
+                    onClick = playbackAction(WidgetActionParams.ACTION_NEXT)
                 )
             }
         }
     }
 
     @Composable
-    private fun EmptyWidgetContent(context: Context, onCardClick: androidx.glance.action.Action) {
+    private fun EmptyWidgetContent(context: Context, onCardClick: Action) {
         Row(
             modifier = GlanceModifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
@@ -346,27 +244,11 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                     .clickable(onCardClick),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = GlanceModifier
-                        .size(44.dp)
-                        .background(GlanceTheme.colors.surfaceVariant)
-                        .cornerRadius(8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        provider = ImageProvider(R.drawable.ic_symbol_music_note),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
-                        modifier = GlanceModifier.size(24.dp)
-                    )
-                }
+                WidgetCoverArt(optimizedCover = null, sizeDp = 44, placeholderIconDp = 24)
                 Spacer(modifier = GlanceModifier.width(10.dp))
                 Text(
                     text = context.getString(R.string.widget_no_playing),
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 13.sp
-                    ),
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 13.sp),
                     modifier = GlanceModifier.defaultWeight()
                 )
             }
@@ -374,24 +256,20 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             WidgetControlButton(
                 iconRes = R.drawable.ic_symbol_play_arrow,
                 contentDescription = R.string.widget_action_play,
-                onClick = actionRunCallback<WidgetPlayPauseAction>(
-                    actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to "play_pause")
-                ),
+                onClick = playbackAction(WidgetActionParams.ACTION_PLAY_PAUSE),
                 tintColor = GlanceTheme.colors.primary
             )
         }
     }
 
     @Composable
-    private fun WidgetCoverArt(optimizedCover: Bitmap?, sizeDp: Int) {
+    private fun WidgetCoverArt(optimizedCover: Bitmap?, sizeDp: Int, placeholderIconDp: Int = sizeDp / 2) {
         if (optimizedCover != null) {
             Image(
                 provider = ImageProvider(optimizedCover),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = GlanceModifier
-                    .size(sizeDp.dp)
-                    .cornerRadius(8.dp)
+                modifier = GlanceModifier.size(sizeDp.dp).cornerRadius(8.dp)
             )
         } else {
             Box(
@@ -405,7 +283,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                     provider = ImageProvider(R.drawable.ic_symbol_music_note),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
-                    modifier = GlanceModifier.size((sizeDp / 2).dp)
+                    modifier = GlanceModifier.size(placeholderIconDp.dp)
                 )
             }
         }
@@ -414,11 +292,11 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     @Composable
     private fun WidgetControlButton(
         iconRes: Int,
-        @androidx.annotation.StringRes contentDescription: Int,
-        onClick: androidx.glance.action.Action,
+        @StringRes contentDescription: Int,
+        onClick: Action,
         tintColor: UnitColorProvider = GlanceTheme.colors.onSurfaceVariant
     ) {
-        val context = androidx.glance.LocalContext.current
+        val context = LocalContext.current
         // 设置 36dp 可点击外层尺寸，内部 padding 6dp 带来良好的无障碍触摸热区，同时注入无障碍语义
         Image(
             provider = ImageProvider(iconRes),
@@ -431,6 +309,10 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 .padding(6.dp)
         )
     }
+
+    private fun playbackAction(name: String): Action = actionRunCallback<WidgetPlaybackAction>(
+        actionParametersOf(WidgetActionParams.PARAM_ACTION_NAME to name)
+    )
 
     override fun onCompositionError(
         context: Context,
@@ -456,8 +338,6 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     }
 
     companion object {
-        private const val COVER_PRELOAD_DP = 120
-        private const val DEFAULT_BACKGROUND_ALPHA = 0.85f
         private const val EXPANDED_LAYOUT_MIN_WIDTH_DP = 270
 
         val RESPONSIVE_BUCKETS = setOf(

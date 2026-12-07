@@ -25,8 +25,4 @@ class DeviceVolumeAutoPauseTracker(
 
         return enabled && isActivelyPlaying && !previous && currentIsZeroOrMuted
     }
-
-    fun reset() {
-        lastIsZeroOrMuted = null
-    }
 }

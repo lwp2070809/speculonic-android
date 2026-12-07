@@ -3,6 +3,7 @@ package de.lwp2070809.speculonic.util
 import android.net.Uri
 import android.os.Environment
 import androidx.core.net.toUri
+import java.text.DecimalFormat
 import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.pow
@@ -34,18 +35,19 @@ object FormatUtils {
         return formatDuration((millis / MILLIS_PER_SECOND).toInt())
     }
 
-    fun formatSize(bytes: Long): String {
+    fun formatSize(bytes: Long, compact: Boolean = false): String {
         if (bytes <= 0) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
         val digitGroups = (log10(bytes.toDouble()) / log10(BYTE_UNIT_BASE))
             .toInt()
             .coerceAtMost(units.size - 1)
-        return String.format(
-            Locale.getDefault(),
-            "%.2f %s",
-            bytes / BYTE_UNIT_BASE.pow(digitGroups.toDouble()),
-            units[digitGroups]
-        )
+        val scaled = bytes / BYTE_UNIT_BASE.pow(digitGroups.toDouble())
+        val unit = units[digitGroups]
+        return if (compact) {
+            "${DecimalFormat("#,##0.#").format(scaled)} $unit"
+        } else {
+            String.format(Locale.getDefault(), "%.2f %s", scaled, unit)
+        }
     }
 
     fun simplifySafUri(uriString: String): String {
@@ -97,13 +99,6 @@ object FormatUtils {
         }
     }
 
-    val SUPPORTED_AUDIO_EXTENSIONS: List<String>
-        get() = MediaFormatUtils.ALL_SUPPORTED_AUDIO_EXTENSIONS.toList()
-
-    fun isSupportedAudioFile(fileName: String): Boolean {
-        return MediaFormatUtils.isSupportedAudioFile(fileName)
-    }
-
     fun replaceExtensionWithLrc(fileName: String): String {
         val lastSep = maxOf(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'))
         val lastDotIndex = fileName.lastIndexOf('.')
@@ -112,10 +107,6 @@ object FormatUtils {
         } else {
             "$fileName.lrc"
         }
-    }
-
-    fun getMimeTypeFromExtension(extension: String?): String {
-        return MediaFormatUtils.getMimeTypeFromExtension(extension)
     }
 
     fun truncateUtf8(text: String, maxBytes: Int): String {

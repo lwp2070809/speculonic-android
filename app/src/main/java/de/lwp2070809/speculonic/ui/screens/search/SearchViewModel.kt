@@ -11,7 +11,6 @@ import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.util.LogManager
 import de.lwp2070809.speculonic.util.NetworkMonitor
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,7 +75,7 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    @OptIn(FlowPreview::class)
     private fun observeSearchExecution() {
         val isEffectivelyOnlineFlow = combine(
             networkMonitor.networkStatus,
@@ -188,19 +187,21 @@ class SearchViewModel @Inject constructor(
             }
             if (ok) {
                 if (starGenById[songId] == gen) {
-                    inFlightStarOverrides.remove(songId)
-                    baselineStarredById.remove(songId)
-                    starGenById.remove(songId)
+                    clearStarTracking(songId)
                 } else {
                     baselineStarredById[songId] = targetMarker
                 }
             } else if (starGenById[songId] == gen) {
-                inFlightStarOverrides.remove(songId)
-                val rollbackStarred = baselineStarredById.remove(songId)
-                starGenById.remove(songId)
+                val rollbackStarred = clearStarTracking(songId)
                 _uiState.update { state -> applySongStarUpdate(state, songId, rollbackStarred) }
             }
         }
+    }
+
+    private fun clearStarTracking(songId: String): String? {
+        inFlightStarOverrides.remove(songId)
+        starGenById.remove(songId)
+        return baselineStarredById.remove(songId)
     }
 
     private fun applySongStarUpdate(state: SearchUiState, songId: String, starred: String?): SearchUiState {

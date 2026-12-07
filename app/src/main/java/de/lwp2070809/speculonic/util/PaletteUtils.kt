@@ -17,12 +17,16 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 object PaletteUtils {
-    
-    private val colorCache = LruCache<String, Color>(100)
-    
-    private val lockPool = Array(256) { Mutex() }
+    private const val COLOR_CACHE_SIZE = 100
+    private const val LOCK_POOL_SIZE = 256
+    private const val SAMPLE_SIZE_PX = 128
+    private const val MIN_CONTRAST = 3.0
 
-    
+    private val colorCache = LruCache<String, Color>(COLOR_CACHE_SIZE)
+    private val lockPool = Array(LOCK_POOL_SIZE) { Mutex() }
+
+    private fun getCachedColor(key: String): Color? = synchronized(colorCache) { colorCache.get(key) }
+
     suspend fun getSeedColorAsync(
         context: Context,
         uri: String,
@@ -30,53 +34,31 @@ object PaletteUtils {
         imageLoader: ImageLoader,
         fallbackBackgroundColor: Int
     ): Color? = withContext(Dispatchers.IO) {
-        
         val stableKey = CoverArtKeyUtils.buildStableKey(uri)
         val cacheKey = "${stableKey ?: uri}_${isDark}_$fallbackBackgroundColor"
-        
-        
-        synchronized(colorCache) {
-            colorCache.get(cacheKey)
-        }?.let {
-            return@withContext it
-        }
+        getCachedColor(cacheKey)?.let { return@withContext it }
 
-        
         val lockIndex = (cacheKey.hashCode() and Int.MAX_VALUE) % lockPool.size
         lockPool[lockIndex].withLock {
-            
-            synchronized(colorCache) {
-                colorCache.get(cacheKey)
-            }?.let {
-                return@withContext it
-            }
-
-            
+            getCachedColor(cacheKey)?.let { return@withContext it }
             try {
-                val requestBuilder = ImageRequest.Builder(context)
+                val request = ImageRequest.Builder(context)
                     .data(uri)
-                    .allowHardware(false) 
-                    .size(128, 128) 
-                
-                if (stableKey != null) {
-                    requestBuilder.diskCacheKey(stableKey)
-                    requestBuilder.memoryCacheKey("${stableKey}_128")
-                }
-                
-                val request = requestBuilder.build()
-                
-                val result = imageLoader.execute(request)
-                if (result is SuccessResult) {
-                    val bitmap = result.image.toBitmap()
-                    val palette = Palette.from(bitmap).generate()
-                    val color = extractSeedColor(palette, isDark, fallbackBackgroundColor)
-                    
-                    if (color != null) {
-                        synchronized(colorCache) {
-                            colorCache.put(cacheKey, color)
+                    .allowHardware(false)
+                    .size(SAMPLE_SIZE_PX, SAMPLE_SIZE_PX)
+                    .apply {
+                        if (stableKey != null) {
+                            diskCacheKey(stableKey)
+                            memoryCacheKey("${stableKey}_$SAMPLE_SIZE_PX")
                         }
                     }
-                    color
+                    .build()
+                val result = imageLoader.execute(request)
+                if (result is SuccessResult) {
+                    val palette = Palette.from(result.image.toBitmap()).generate()
+                    extractSeedColor(palette, isDark, fallbackBackgroundColor)?.also { color ->
+                        synchronized(colorCache) { colorCache.put(cacheKey, color) }
+                    }
                 } else {
                     LogManager.e(
                         "PaletteUtils: ImageLoader FAILURE for ${LogManager.redactUrl(uri)}, " +
@@ -90,15 +72,11 @@ object PaletteUtils {
                 LogManager.e("PaletteUtils: 封面异步取色失败 - ${LogManager.redactUrl(uri)}", e)
                 null
             }
-        } 
+        }
     }
 
-    
     fun extractSeedColor(palette: Palette, isDark: Boolean, fallbackBackgroundColor: Int): Color? {
-        val backgroundColor = fallbackBackgroundColor
-        
-        
-        val swatches = if (isDark) {
+        val preferred = if (isDark) {
             listOfNotNull(
                 palette.vibrantSwatch,
                 palette.lightVibrantSwatch,
@@ -115,27 +93,8 @@ object PaletteUtils {
                 palette.dominantSwatch
             )
         }
-        
-        
-        
-        val minContrast = 3.0
-        
-        for (swatch in swatches) {
-            val contrast = ColorUtils.calculateContrast(swatch.rgb, backgroundColor)
-            if (contrast >= minContrast) {
-                return Color(swatch.rgb)
-            }
-        }
-        
-        
-        for (swatch in palette.swatches) {
-            val contrast = ColorUtils.calculateContrast(swatch.rgb, backgroundColor)
-            if (contrast >= minContrast) {
-                return Color(swatch.rgb)
-            }
-        }
-        
-        return null
+        return (preferred.asSequence() + palette.swatches.asSequence())
+            .firstOrNull { ColorUtils.calculateContrast(it.rgb, fallbackBackgroundColor) >= MIN_CONTRAST }
+            ?.let { Color(it.rgb) }
     }
 }
-

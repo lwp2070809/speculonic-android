@@ -21,6 +21,7 @@ import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.network.interceptor.ServerUnavailableException
 import de.lwp2070809.speculonic.util.FormatUtils
 import de.lwp2070809.speculonic.util.LogManager
+import de.lwp2070809.speculonic.util.MediaFormatUtils
 import de.lwp2070809.speculonic.util.NetworkMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -133,8 +134,7 @@ class DownloadTracker @Inject constructor(
             downloadManager.currentDownloads.any { it.request.id == songId }
         } || (downloadManager.downloadIndex.getDownload(songId) != null)
 
-        PlaybackBuffer.remove(cacheManager.acquirePlaybackCache(), songId)
-        cacheManager.acquireDownloadCache().removeResource(songId)
+        cacheManager.removeSongCaches(songId, "DownloadTracker").getOrThrow()
         if (hasExistingTask) {
             // The resolver owns file/DB cleanup, for both delete and redownload.
             redownloadingIds.add(songId)
@@ -160,45 +160,27 @@ class DownloadTracker @Inject constructor(
         }
     }
 
-    private suspend fun clearInternalAudioCaches(songId: String) {
-        try {
-            PlaybackBuffer.remove(cacheManager.acquirePlaybackCache(), songId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            LogManager.e("DownloadTracker: Failed to clean playback cache on remove", e)
-        }
-        try {
-            cacheManager.acquireDownloadCache().removeResource(songId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            LogManager.e("DownloadTracker: Failed to clean persistent download cache on remove", e)
-        }
-    }
-
-    suspend fun deleteExportedSongAndCache(songId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteExportedSongAndCache(songId: String): Unit = withContext(Dispatchers.IO) {
         cacheExporter.withSongExport(songId) {
             val dao = database.musicDao()
             dao.getSongById(songId)?.localUri?.let { deleteExportedFiles(songId, it) }
             dao.updateSongCacheStatus(songId, null, false, false)
-            clearInternalAudioCaches(songId)
+            cacheManager.removeSongCaches(songId, "DownloadTracker")
         }
     }
 
     private fun deleteExportedFiles(songId: String, uriString: String) {
         LogManager.d("DownloadTracker: Removing exported file: $uriString")
-        val uri = uriString.toUri()
         val docFile = try {
-            DocumentFile.fromSingleUri(appContext, uri)
+            DocumentFile.fromSingleUri(appContext, uriString.toUri())
         } catch (e: Exception) {
             LogManager.w("DownloadTracker: Unable to resolve SAF document for $songId: ${e.message}")
             null
         }
         if (docFile?.exists() == true) {
             deleteSafAudioAndCompanionLrc(songId, docFile)
-        } else if (uriString.startsWith("file:")) {
-            deletePrivateAudioAndCompanionLrc(songId, uri)
+        } else {
+            cacheManager.deletePrivateAudioWithLrc(uriString, "DownloadTracker")
         }
     }
 
@@ -210,7 +192,7 @@ class DownloadTracker @Inject constructor(
         val fileName = docFile.name
         if (!docFile.delete()) return
         LogManager.i("DownloadTracker: Successfully deleted SAF file for $songId")
-        if (fileName == null || !FormatUtils.isSupportedAudioFile(fileName)) return
+        if (fileName == null || !MediaFormatUtils.isSupportedAudioFile(fileName)) return
         val name = FormatUtils.replaceExtensionWithLrc(fileName)
         try {
             val sibling = SafDirectoryHelper.listChildEntries(appContext, docFile.uri).singleOrNull { it.name == name }
@@ -220,19 +202,6 @@ class DownloadTracker @Inject constructor(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             LogManager.w("DownloadTracker: Unable to remove companion lyrics for $songId", e)
-        }
-    }
-
-    private fun deletePrivateAudioAndCompanionLrc(songId: String, uri: android.net.Uri) {
-        try {
-            val path = uri.path ?: return
-            val file = File(path)
-            if (!file.isFile) return
-            file.delete()
-            val lrcFile = File(FormatUtils.replaceExtensionWithLrc(file.absolutePath))
-            if (lrcFile.isFile) lrcFile.delete()
-        } catch (e: Exception) {
-            LogManager.e("DownloadTracker: Failed to delete private file for $songId", e)
         }
     }
 
@@ -309,9 +278,7 @@ class DownloadTracker @Inject constructor(
 
     private suspend fun canRecoverExports(): Boolean {
         val location = preferencesManager.cacheLocation.first()
-        return location.isBlank() || appContext.contentResolver.persistedUriPermissions.any {
-            it.uri.toString() == location && it.isReadPermission && it.isWritePermission
-        }
+        return location.isBlank() || SafDirectoryHelper.hasReadWritePermission(appContext, location)
     }
 
     private fun doesExportedFileExist(uriString: String): Boolean {
@@ -600,13 +567,7 @@ class DownloadTracker @Inject constructor(
                 }
             } catch (e: SecurityException) {
                 LogManager.e("DownloadTracker: SAF permission expired during export", e)
-                Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(
-                        appContext,
-                        appContext.getString(R.string.saf_permission_expired),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                showLongToast(appContext.getString(R.string.saf_permission_expired))
                 Result.failure(e)
             }
 
@@ -614,20 +575,11 @@ class DownloadTracker @Inject constructor(
         }
 
         private fun parseDownloadFlags(download: Download): Pair<Boolean, String?> {
-            return try {
-                if (download.request.data.isNotEmpty()) {
-                    val json = JSONObject(Util.fromUtf8Bytes(download.request.data))
-                    Pair(
-                        json.optBoolean("isTranscoded", false),
-                        json.optString("targetFormat").takeIf { it.isNotBlank() }
-                    )
-                } else {
-                    Pair(false, null)
-                }
-            } catch (e: Exception) {
-                LogManager.w("DownloadTracker: Failed parsing download flags: ${e.message}")
-                Pair(false, null)
-            }
+            val json = parseRequestDataJson(download) ?: return Pair(false, null)
+            return Pair(
+                json.optBoolean("isTranscoded", false),
+                json.optString("targetFormat").takeIf { it.isNotBlank() }
+            )
         }
 
         private suspend fun fetchLyricsForExport(songId: String, artist: String?, title: String?): String? {
@@ -674,16 +626,15 @@ class DownloadTracker @Inject constructor(
                 if (err is CancellationException) {
                     LogManager.i("DownloadTracker: Export cancelled for $songTitle")
                     throw err
-                } else {
-                    LogManager.e("DownloadTracker: Export failed for $songTitle: ${err.message}")
-                    Handler(Looper.getMainLooper()).post {
-                        Toast.makeText(
-                            appContext,
-                            appContext.getString(R.string.export_failed, err.message ?: ""),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
                 }
+                LogManager.e("DownloadTracker: Export failed for $songTitle: ${err.message}")
+                showLongToast(appContext.getString(R.string.export_failed, err.message ?: ""))
+            }
+        }
+
+        private fun showLongToast(message: String) {
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -692,19 +643,15 @@ class DownloadTracker @Inject constructor(
         private const val EXPORT_RETRY_DELAY_MS = 30_000L
         private const val POLL_INTERVAL_MS = 1000L
 
-        fun isSilentDownload(download: Download): Boolean {
-            return try {
-                if (download.request.data.isNotEmpty()) {
-                    val json = JSONObject(Util.fromUtf8Bytes(download.request.data))
-                    json.optBoolean("isSilent", false)
-                } else {
-                    false
-                }
-            } catch (e: Exception) {
-                LogManager.w("DownloadTracker: Failed parsing isSilent flag: ${e.message}")
-                false
-            }
+        private fun parseRequestDataJson(download: Download): JSONObject? = try {
+            download.request.data.takeIf { it.isNotEmpty() }?.let { JSONObject(Util.fromUtf8Bytes(it)) }
+        } catch (e: Exception) {
+            LogManager.w("DownloadTracker: Failed parsing download request data: ${e.message}")
+            null
         }
+
+        fun isSilentDownload(download: Download): Boolean =
+            parseRequestDataJson(download)?.optBoolean("isSilent", false) ?: false
     }
 }
 

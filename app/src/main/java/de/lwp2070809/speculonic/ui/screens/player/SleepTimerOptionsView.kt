@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -121,11 +122,7 @@ fun SleepTimerOptionsView(
             initialMinutes = initialMinutesOnly,
             onDismiss = { showTimeDialog = false },
             onConfirm = { minutes ->
-                if (minutes == 0) {
-                    onCancelTimer()
-                } else {
-                    onModeSelected(SleepTimerMode.TIME, minutes, 0)
-                }
+                onModeSelected(SleepTimerMode.TIME, minutes, 0)
                 showTimeDialog = false
             }
         )
@@ -144,11 +141,7 @@ fun SleepTimerOptionsView(
             initialSongCount = initialCount,
             onDismiss = { showSongsDialog = false },
             onConfirm = { count ->
-                if (count == 0) {
-                    onCancelTimer()
-                } else {
-                    onModeSelected(SleepTimerMode.SONG_COUNT, 0, count)
-                }
+                onModeSelected(SleepTimerMode.SONG_COUNT, 0, count)
                 showSongsDialog = false
             }
         )
@@ -164,7 +157,7 @@ private fun SleepTimerOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -174,9 +167,36 @@ private fun SleepTimerOptionRow(
     }
 }
 
-/**
- * 倒计时滚轮选择对话框（支持小时与分钟独立无限循环滚动）。
- */
+@Composable
+private fun SleepTimerPickerDialog(
+    title: String,
+    confirmEnabled: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    content: @Composable RowScope.() -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                content = content
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = confirmEnabled) { Text(stringResource(android.R.string.ok)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
 @Composable
 private fun SleepTimerTimePickerDialog(
     initialHours: Int,
@@ -186,74 +206,46 @@ private fun SleepTimerTimePickerDialog(
 ) {
     val hoursList = remember { (0..23).toList() }
     val minutesList = remember { (0..59).toList() }
-
     var selectedHours by remember { mutableIntStateOf(initialHours.coerceIn(0, 23)) }
     var selectedMinutes by remember { mutableIntStateOf(initialMinutes.coerceIn(0, 59)) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.set_countdown)) },
-        text = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                // 小时滚轮
-                WheelPicker(
-                    items = hoursList,
-                    initialSelectedIndex = initialHours.coerceIn(0, 23),
-                    isInfinite = true,
-                    formatLabel = { it.toString().padStart(2, '0') },
-                    modifier = Modifier.width(64.dp),
-                    onSelectedIndexChanged = { selectedHours = hoursList[it] }
-                )
-                Text(
-                    text = stringResource(R.string.unit_hours),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, end = 16.dp)
-                )
-
-                // 分钟滚轮
-                WheelPicker(
-                    items = minutesList,
-                    initialSelectedIndex = initialMinutes.coerceIn(0, 59),
-                    isInfinite = true,
-                    formatLabel = { it.toString().padStart(2, '0') },
-                    modifier = Modifier.width(64.dp),
-                    onSelectedIndexChanged = { selectedMinutes = minutesList[it] }
-                )
-                Text(
-                    text = stringResource(R.string.unit_minutes),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-            }
-        },
-        confirmButton = {
-            val isEnabled = selectedHours > 0 || selectedMinutes > 0
-            TextButton(
-                onClick = { onConfirm(selectedHours * 60 + selectedMinutes) },
-                enabled = isEnabled
-            ) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    )
+    SleepTimerPickerDialog(
+        title = stringResource(R.string.set_countdown),
+        confirmEnabled = selectedHours > 0 || selectedMinutes > 0,
+        onDismiss = onDismiss,
+        onConfirm = { onConfirm(selectedHours * 60 + selectedMinutes) }
+    ) {
+        WheelPicker(
+            items = hoursList,
+            initialSelectedIndex = initialHours.coerceIn(0, 23),
+            isInfinite = true,
+            formatLabel = { it.toString().padStart(2, '0') },
+            modifier = Modifier.width(64.dp),
+            onSelectedIndexChanged = { selectedHours = hoursList[it] }
+        )
+        Text(
+            text = stringResource(R.string.unit_hours),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, end = 16.dp)
+        )
+        WheelPicker(
+            items = minutesList,
+            initialSelectedIndex = initialMinutes.coerceIn(0, 59),
+            isInfinite = true,
+            formatLabel = { it.toString().padStart(2, '0') },
+            modifier = Modifier.width(64.dp),
+            onSelectedIndexChanged = { selectedMinutes = minutesList[it] }
+        )
+        Text(
+            text = stringResource(R.string.unit_minutes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+    }
 }
 
-/**
- * 剩余曲目滚轮选择对话框（支持 1~100 首曲目滚动）。
- */
 @Composable
 private fun SleepTimerSongsPickerDialog(
     initialSongCount: Int,
@@ -264,42 +256,24 @@ private fun SleepTimerSongsPickerDialog(
     val safeInitialIndex = (initialSongCount - 1).coerceIn(0, songsList.lastIndex)
     var selectedCount by remember { mutableIntStateOf(songsList[safeInitialIndex]) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.set_song_count)) },
-        text = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                WheelPicker(
-                    items = songsList,
-                    initialSelectedIndex = safeInitialIndex,
-                    isInfinite = false,
-                    formatLabel = { it.toString() },
-                    modifier = Modifier.width(72.dp),
-                    onSelectedIndexChanged = { selectedCount = songsList[it] }
-                )
-                Text(
-                    text = stringResource(R.string.unit_songs),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selectedCount) }) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    )
+    SleepTimerPickerDialog(
+        title = stringResource(R.string.set_song_count),
+        onDismiss = onDismiss,
+        onConfirm = { onConfirm(selectedCount) }
+    ) {
+        WheelPicker(
+            items = songsList,
+            initialSelectedIndex = safeInitialIndex,
+            isInfinite = false,
+            formatLabel = { it.toString() },
+            modifier = Modifier.width(72.dp),
+            onSelectedIndexChanged = { selectedCount = songsList[it] }
+        )
+        Text(
+            text = stringResource(R.string.unit_songs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+    }
 }

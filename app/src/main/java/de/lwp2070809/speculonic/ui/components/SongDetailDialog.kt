@@ -18,7 +18,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,7 +63,7 @@ fun SongDetailDialog(
     val songEntity by remember(song.id, viewModel) {
         viewModel.getSongEntityByIdFlow(song.id)
     }.collectAsStateWithLifecycle(initialValue = null)
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val pagerState = rememberPagerState(pageCount = { 3 })
     val failedToFetchRemoteMsg = stringResource(R.string.failed_to_fetch_remote)
@@ -101,21 +100,13 @@ fun SongDetailDialog(
                     selectedTabIndex = pagerState.currentPage,
                     containerColor = Color.Transparent
                 ) {
-                    Tab(
-                        selected = pagerState.currentPage == 0,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                        text = { Text(stringResource(R.string.general_info)) }
-                    )
-                    Tab(
-                        selected = pagerState.currentPage == 1,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                        text = { Text(stringResource(R.string.metadata_tab)) }
-                    )
-                    Tab(
-                        selected = pagerState.currentPage == 2,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(2) } },
-                        text = { Text(stringResource(R.string.remote_tab)) }
-                    )
+                    listOf(R.string.general_info, R.string.metadata_tab, R.string.remote_tab).forEachIndexed { index, titleRes ->
+                        Tab(
+                            selected = pagerState.currentPage == index,
+                            onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                            text = { Text(stringResource(titleRes)) }
+                        )
+                    }
                 }
 
                 HorizontalPager(

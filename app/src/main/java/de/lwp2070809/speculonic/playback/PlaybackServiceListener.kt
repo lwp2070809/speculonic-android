@@ -15,14 +15,12 @@ data class PlaybackServiceDependencies(
     val errorHandler: PlaybackErrorHandler,
     val persistence: PlaybackStatePersistence,
     val carAudioManager: BluetoothCarManager,
-    val audioFocusHelper: PlaybackAudioFocusHelper
+    val audioFocusHelper: PlaybackAudioFocusHelper,
+    val sleepTimerManager: PlaybackSleepTimerManager
 )
 
 data class PlaybackServiceCallbacks(
     val onTriggerSilentCache: (MediaItem) -> Unit,
-    val onMediaItemTransitionForTimer: ((MediaItem?, Int) -> Unit)? = null,
-    val onTimelineChangedForTimer: (() -> Unit)? = null,
-    val onPlaybackEndedForTimer: (() -> Unit)? = null,
     val isPauseOnVolumeZeroEnabled: () -> Boolean = { false }
 )
 
@@ -44,21 +42,13 @@ class PlaybackServiceListener(
 
         val appContext = context ?: return
         val mediaItem = player.currentMediaItem
-        val extras = mediaItem?.mediaMetadata?.extras
-        val title = extras?.getString("realTitle")
-            ?: mediaItem?.mediaMetadata?.title?.toString()
-            ?: ""
-        val artist = extras?.getString("realArtist")
-            ?: mediaItem?.mediaMetadata?.artist?.toString()
-            ?: ""
-        val artworkUri = CoverArtKeyUtils.stripVolatileParams(
-            mediaItem?.mediaMetadata?.artworkUri?.toString() ?: ""
-        )
+        val metadata = mediaItem?.mediaMetadata
+        val artworkUri = CoverArtKeyUtils.stripVolatileParams(metadata?.artworkUri?.toString() ?: "")
         SpeculonicWidgetUpdater.updateFromService(
             context = appContext,
             songId = mediaItem?.mediaId ?: "",
-            title = title,
-            artist = artist,
+            title = metadata.realTitle,
+            artist = metadata.realArtist,
             artworkUri = artworkUri,
             isPlaying = isIntended
         )
@@ -69,7 +59,7 @@ class PlaybackServiceListener(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        callbacks.onMediaItemTransitionForTimer?.invoke(mediaItem, reason)
+        deps.sleepTimerManager.handleMediaItemTransitionForTimer(mediaItem, reason)
         val reasonStr = when (reason) {
             Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> "AUTO"
             Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> "SEEK"
@@ -117,7 +107,7 @@ class PlaybackServiceListener(
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
             LogManager.i(LogTag.PLAYBACK, "Timeline playlist changed (windowCount=${timeline.windowCount})")
-            callbacks.onTimelineChangedForTimer?.invoke()
+            deps.sleepTimerManager.handleTimelineChangedForTimer(player)
             deps.persistence.savePlaybackQueue(player)
             deps.persistence.savePlaybackState(player)
         }
@@ -149,18 +139,9 @@ class PlaybackServiceListener(
         }
         LogManager.i(LogTag.PLAYBACK, "Playback state changed -> $stateName (playWhenReady=${player.playWhenReady})")
 
-        if (playbackState == Player.STATE_READY) {
-            deps.errorHandler.resetErrorCount()
-        }
-        if (playbackState == Player.STATE_ENDED) {
-            callbacks.onPlaybackEndedForTimer?.invoke()
-            publishWidgetState()
-        } else if (playbackState == Player.STATE_IDLE ||
-            playbackState == Player.STATE_READY ||
-            playbackState == Player.STATE_BUFFERING
-        ) {
-            publishWidgetState()
-        }
+        if (playbackState == Player.STATE_READY) deps.errorHandler.resetErrorCount()
+        if (playbackState == Player.STATE_ENDED) deps.sleepTimerManager.handlePlaybackEndedForTimer()
+        publishWidgetState()
         if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
             deps.audioFocusHelper.releaseManualFocus()
         }

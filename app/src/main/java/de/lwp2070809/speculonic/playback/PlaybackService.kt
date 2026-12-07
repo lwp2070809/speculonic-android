@@ -144,6 +144,13 @@ class PlaybackService : MediaSessionService() {
         initializeSessionAndPlayer()
     }
 
+    private fun createPlaceholderPlayer(): ExoPlayer {
+        val emptyRenderersFactory = androidx.media3.exoplayer.RenderersFactory { eventHandler, _, _, _, metadataRendererOutput ->
+            arrayOf(androidx.media3.exoplayer.metadata.MetadataRenderer(metadataRendererOutput, eventHandler.looper))
+        }
+        return ExoPlayer.Builder(this, emptyRenderersFactory).build()
+    }
+
     private fun setupMediaSessionPlaceholder() {
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -151,12 +158,7 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).apply { action = ACTION_SHOW_PLAYER },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val emptyRenderersFactory = androidx.media3.exoplayer.RenderersFactory { eventHandler, _, _, _, metadataRendererOutput ->
-            arrayOf(
-                androidx.media3.exoplayer.metadata.MetadataRenderer(metadataRendererOutput, eventHandler.looper)
-            )
-        }
-        val placeholderPlayer = ExoPlayer.Builder(this, emptyRenderersFactory).build()
+        val placeholderPlayer = createPlaceholderPlayer()
         volumeCoordinator.setPlayer(placeholderPlayer)
 
         mediaSession = MediaSession.Builder(this, placeholderPlayer)
@@ -180,14 +182,9 @@ class PlaybackService : MediaSessionService() {
             preferencesManagerProvider = { preferencesManager },
             dbProvider = { db },
             currentQueueTitleProvider = { currentQueueTitle },
-            onQueueTitleRestored = {
-                currentQueueTitle = it
-                mediaSession?.let { session ->
-                    val extras = android.os.Bundle(session.sessionExtras).apply {
-                        putString("queueTitle", it)
-                    }
-                    session.sessionExtras = extras
-                }
+            onQueueTitleRestored = { title ->
+                currentQueueTitle = title
+                mediaSession?.updateExtras { putString("queueTitle", title) }
             }
         )
         errorHandler = PlaybackErrorHandler(
@@ -238,13 +235,12 @@ class PlaybackService : MediaSessionService() {
 
         val oldPlayer = mediaSession?.player
         val detached = playerBinding.detach()
-        val newPlaceholderPlayer = ExoPlayer.Builder(this).build()
+        val newPlaceholderPlayer = createPlaceholderPlayer()
         mediaSession?.let { session ->
-            val extras = android.os.Bundle(session.sessionExtras).apply {
+            session.updateExtras {
                 putBoolean(EXTRA_KEY_SESSION_READY, false)
                 if (!preservePlayback) putString("queueTitle", null)
             }
-            session.sessionExtras = extras
             session.player = newPlaceholderPlayer
         }
         volumeCoordinator.setPlayer(newPlaceholderPlayer)
@@ -262,15 +258,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun releaseWrappedOrRawPlayer(oldPlayer: Player?) {
-        try {
-            if (oldPlayer is BluetoothCarManager.CarDisguisePlayer) {
-                oldPlayer.wrappedPlayer.release()
-            } else {
-                oldPlayer?.release()
-            }
-        } catch (e: Exception) {
-            LogManager.w("PlaybackService: Error releasing old player", e)
-        }
+        runCatching { oldPlayer?.unwrapCarDisguise()?.release() }
+            .onFailure { LogManager.w("PlaybackService: Error releasing old player", it) }
     }
 
     private data class PlayerInitConfig(
@@ -356,19 +345,11 @@ class PlaybackService : MediaSessionService() {
                 errorHandler = errorHandler,
                 persistence = persistence,
                 carAudioManager = carAudioManager,
-                audioFocusHelper = audioFocusHelper
+                audioFocusHelper = audioFocusHelper,
+                sleepTimerManager = sleepTimerManager
             ),
             callbacks = PlaybackServiceCallbacks(
-                onTriggerSilentCache = { item -> triggerSilentCacheWithDelay(item) },
-                onMediaItemTransitionForTimer = { item, reason ->
-                    sleepTimerManager.handleMediaItemTransitionForTimer(item, reason)
-                },
-                onTimelineChangedForTimer = {
-                    sleepTimerManager.handleTimelineChangedForTimer(sessionPlayer)
-                },
-                onPlaybackEndedForTimer = {
-                    sleepTimerManager.handlePlaybackEndedForTimer()
-                },
+                onTriggerSilentCache = ::triggerSilentCacheWithDelay,
                 isPauseOnVolumeZeroEnabled = { pauseOnVolumeZero }
             ),
             context = this@PlaybackService
@@ -389,9 +370,7 @@ class PlaybackService : MediaSessionService() {
         playerBinding.attach(config.identity, sessionPlayer, realPlayer, listener, config.skipSilence)
         session.player = sessionPlayer
         volumeCoordinator.setPlayer(sessionPlayer)
-        session.sessionExtras = android.os.Bundle(session.sessionExtras).apply {
-            putBoolean(EXTRA_KEY_SESSION_READY, true)
-        }
+        session.updateExtras { putBoolean(EXTRA_KEY_SESSION_READY, true) }
 
         releaseWrappedOrRawPlayer(oldPlayer)
 
@@ -454,7 +433,7 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
             }
-            launch { observeSkipSilencePreference(prefs) }
+            launch { prefs.skipSilenceEnabled.collect(playerBinding::setSkipSilence) }
             launch { observeAudioFocusPreferences(prefs) }
             launch { observeBluetoothLyricsEnabled(prefs) }
             launch {
@@ -518,10 +497,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private suspend fun observeSkipSilencePreference(prefs: PreferencesManager) {
-        prefs.skipSilenceEnabled.collect(playerBinding::setSkipSilence)
-    }
-
     private suspend fun observeAudioFocusPreferences(prefs: PreferencesManager) {
         combine(prefs.duckOnTransientFocusLoss, prefs.pauseOnAudioFocusLoss) { duck, pause -> duck to pause }
             .collect { (duck, pause) ->
@@ -530,7 +505,7 @@ class PlaybackService : MediaSessionService() {
                 audioFocusHelper.isDefaultFocusHandling = duck && pause
 
                 val player = mediaSession?.player
-                val realPlayer = (player as? BluetoothCarManager.CarDisguisePlayer)?.wrappedPlayer ?: player
+                val realPlayer = player?.unwrapCarDisguise()
                 if (realPlayer is ExoPlayer) {
                     val audioAttributes = androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(androidx.media3.common.C.USAGE_MEDIA)
@@ -606,26 +581,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession ?: fallbackSession ?: run {
-            val emptyRenderersFactory = androidx.media3.exoplayer.RenderersFactory { eventHandler, _, _, _, metadataRendererOutput ->
-                arrayOf(
-                    androidx.media3.exoplayer.metadata.MetadataRenderer(metadataRendererOutput, eventHandler.looper)
-                )
-            }
-            val placeholderPlayer = ExoPlayer.Builder(this, emptyRenderersFactory).build()
-            val newSession = MediaSession.Builder(this, placeholderPlayer).build()
-            fallbackSession = newSession
-            newSession
+            MediaSession.Builder(this, createPlaceholderPlayer()).build().also { fallbackSession = it }
         }
-    }
-
-    val sleepTimerMode: SleepTimerMode get() = sleepTimerManager.sleepTimerMode
-
-    fun setSleepTimer(mode: SleepTimerMode, minutes: Int = 0, songCount: Int = 0) {
-        sleepTimerManager.setSleepTimer(mode, minutes, songCount)
-    }
-
-    fun cancelSleepTimer() {
-        sleepTimerManager.cancelSleepTimer()
     }
 
     private inner class CustomCallback : MediaSession.Callback {
@@ -692,42 +649,34 @@ class PlaybackService : MediaSessionService() {
             customCommand: androidx.media3.session.SessionCommand,
             args: android.os.Bundle
         ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult> {
-            if (controller.uid != android.os.Process.myUid()) {
-                return com.google.common.util.concurrent.Futures.immediateFuture(
-                    androidx.media3.session.SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED)
-                )
-            }
-            when (customCommand.customAction) {
-                "SET_QUEUE_TITLE" -> {
-                    val title = args.getString("queueTitle")
-                    currentQueueTitle = title
-                    val currentExtras = session.sessionExtras
-                    session.sessionExtras = android.os.Bundle(currentExtras).apply {
-                        putString("queueTitle", title)
+            val resultCode = if (controller.uid != android.os.Process.myUid()) {
+                androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED
+            } else {
+                when (customCommand.customAction) {
+                    "SET_QUEUE_TITLE" -> {
+                        val title = args.getString("queueTitle")
+                        currentQueueTitle = title
+                        session.updateExtras { putString("queueTitle", title) }
+                        playerBinding.player?.let { persistence.savePlaybackState(it, immediate = true) }
+                        androidx.media3.session.SessionResult.RESULT_SUCCESS
                     }
-                    playerBinding.player?.let { persistence.savePlaybackState(it, immediate = true) }
-                    return com.google.common.util.concurrent.Futures.immediateFuture(
-                        androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
-                    )
-                }
-                "SET_SLEEP_TIMER" -> {
-                    val mode = SleepTimerMode.fromName(args.getString("mode"))
-                    val minutes = args.getInt("minutes", 0)
-                    val songCount = args.getInt("songCount", 0)
-                    sleepTimerManager.setSleepTimer(mode, minutes, songCount)
-                    return com.google.common.util.concurrent.Futures.immediateFuture(
-                        androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
-                    )
-                }
-                "CANCEL_SLEEP_TIMER" -> {
-                    sleepTimerManager.cancelSleepTimer()
-                    return com.google.common.util.concurrent.Futures.immediateFuture(
-                        androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
-                    )
+                    "SET_SLEEP_TIMER" -> {
+                        sleepTimerManager.setSleepTimer(
+                            SleepTimerMode.fromName(args.getString("mode")),
+                            args.getInt("minutes", 0),
+                            args.getInt("songCount", 0)
+                        )
+                        androidx.media3.session.SessionResult.RESULT_SUCCESS
+                    }
+                    "CANCEL_SLEEP_TIMER" -> {
+                        sleepTimerManager.cancelSleepTimer()
+                        androidx.media3.session.SessionResult.RESULT_SUCCESS
+                    }
+                    else -> androidx.media3.session.SessionError.ERROR_UNKNOWN
                 }
             }
             return com.google.common.util.concurrent.Futures.immediateFuture(
-                androidx.media3.session.SessionResult(androidx.media3.session.SessionError.ERROR_UNKNOWN)
+                androidx.media3.session.SessionResult(resultCode)
             )
         }
     }
@@ -767,7 +716,7 @@ class PlaybackService : MediaSessionService() {
         val player = mediaSession?.player
         if (player != null) {
             playerBinding.player?.let { persistence.savePlaybackState(it, immediate = true) }
-            if (!player.playWhenReady || player.mediaItemCount == 0) {
+            if (!isPlaybackOngoing || player.mediaItemCount == 0) {
                 stopSelf()
             }
         }

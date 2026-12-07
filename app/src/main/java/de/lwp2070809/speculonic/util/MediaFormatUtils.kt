@@ -81,15 +81,6 @@ object MediaFormatUtils {
     }
 
     /**
-     * 判断指定扩展名是否属于受支持的音频扩展名
-     */
-    fun isSupportedAudioExtension(extension: String?): Boolean {
-        if (extension.isNullOrBlank()) return false
-        val clean = extension.trim().lowercase(Locale.getDefault()).removePrefix(".")
-        return ALL_SUPPORTED_AUDIO_EXTENSIONS.contains(clean)
-    }
-
-    /**
      * 判断指定后缀名的音频文件是否可被当前设备的 ExoPlayer 原生直接解码播放
      */
     fun isDirectPlaybackSupported(suffix: String?): Boolean {

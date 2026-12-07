@@ -26,13 +26,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.data.db.dao.LibraryCounts
 import de.lwp2070809.speculonic.ui.screens.settings.ServerSyncViewModel
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import java.text.SimpleDateFormat
+import java.util.Date
 
 @Composable
 fun SyncDetailDialog(
@@ -83,14 +86,12 @@ fun SyncDetailDialog(
                     }
                 }
 
-                val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
-                val sdf = remember(locale) {
-                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", locale)
-                }
+                val locale = LocalLocale.current.platformLocale
+                val sdf = remember(locale) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", locale) }
                 val lastSyncText = if (uiState.lastSyncTime == 0L) {
                     stringResource(R.string.sync_never)
                 } else {
-                    sdf.format(java.util.Date(uiState.lastSyncTime))
+                    sdf.format(Date(uiState.lastSyncTime))
                 }
                 Text(
                     text = stringResource(R.string.last_sync_time_label, lastSyncText),
@@ -138,34 +139,19 @@ fun SyncDetailDialog(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StatItem(
-                                icon = rememberVectorPainter(Icons.Default.Person),
-                                label = stringResource(R.string.artists),
-                                value = counts?.artists?.toString() ?: "—",
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatItem(
-                                icon = androidx.compose.ui.res.painterResource(id = de.lwp2070809.speculonic.R.drawable.ic_symbol_album),
-                                label = stringResource(R.string.albums),
-                                value = counts?.albums?.toString() ?: "—",
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatItem(
-                                icon = androidx.compose.ui.res.painterResource(
-                                    id = de.lwp2070809.speculonic.R.drawable.ic_symbol_music_note
-                                ),
-                                label = stringResource(R.string.songs),
-                                value = counts?.songs?.toString() ?: "—",
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatItem(
-                                icon = androidx.compose.ui.res.painterResource(
-                                    id = de.lwp2070809.speculonic.R.drawable.ic_symbol_playlist_play
-                                ),
-                                label = stringResource(R.string.playlists),
-                                value = counts?.playlists?.toString() ?: "—",
-                                modifier = Modifier.weight(1f)
-                            )
+                            listOf(
+                                Triple(rememberVectorPainter(Icons.Default.Person), R.string.artists, counts?.artists),
+                                Triple(painterResource(R.drawable.ic_symbol_album), R.string.albums, counts?.albums),
+                                Triple(painterResource(R.drawable.ic_symbol_music_note), R.string.songs, counts?.songs),
+                                Triple(painterResource(R.drawable.ic_symbol_playlist_play), R.string.playlists, counts?.playlists)
+                            ).forEach { (icon, labelRes, count) ->
+                                StatItem(
+                                    icon = icon,
+                                    label = stringResource(labelRes),
+                                    value = count?.toString() ?: "—",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }

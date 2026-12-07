@@ -9,7 +9,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import de.lwp2070809.speculonic.data.PreferencesManager
-import de.lwp2070809.speculonic.data.UpdateManager
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.network.SubsonicServiceFactory
 import de.lwp2070809.speculonic.data.OriginalDownloadRequest
@@ -280,14 +279,6 @@ object NetworkModule {
             .writeTimeout(DEFAULT_TIMEOUT, TimeUnit.SECONDS)
             .build()
     }
-
-    @Provides
-    @Singleton
-    fun provideUpdateManager(
-        @ApplicationContext context: Context,
-        preferencesManager: PreferencesManager,
-        @GithubHttpClient okHttpClient: OkHttpClient
-    ): UpdateManager = UpdateManager(context, preferencesManager, okHttpClient)
 
     fun provideSubsonicService(baseUrl: String): SubsonicService {
         return subsonicServiceFactory.getOrCreateService(baseUrl)

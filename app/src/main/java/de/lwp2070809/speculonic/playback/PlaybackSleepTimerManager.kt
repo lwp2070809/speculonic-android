@@ -190,21 +190,18 @@ class PlaybackSleepTimerManager(
 
     fun broadcastSleepTimerState() {
         val session = mediaSessionProvider() ?: return
-        val currentExtras = session.sessionExtras
         val remainingMillis = if (sleepTimerMode == SleepTimerMode.TIME) {
             (sleepTimerDeadlineRealtime - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         } else {
             0L
         }
-
-        val newExtras = Bundle(currentExtras).apply {
+        session.updateExtras {
             putString("sleepTimerMode", sleepTimerMode.name)
             putBoolean("isSleepTimerRunning", sleepTimerMode != SleepTimerMode.OFF)
             putLong("sleepTimerRemainingMillis", remainingMillis)
             putLong("sleepTimerDeadlineRealtime", sleepTimerDeadlineRealtime)
             putInt("sleepTimerSongsRemaining", sleepTimerSongsRemaining)
         }
-        session.sessionExtras = newExtras
     }
 
     fun release() {

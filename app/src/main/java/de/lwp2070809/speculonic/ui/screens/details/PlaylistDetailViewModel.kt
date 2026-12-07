@@ -56,34 +56,21 @@ class PlaylistDetailViewModel @AssistedInject constructor(
     )
     val uiState: StateFlow<PlaylistDetailUiState> = _uiState.asStateFlow()
 
-    
     init {
-        observePreferences()
-        observeDownloads()
-        observeMetadata()
-        observeSongs()
+        viewModelScope.observeSongListDependencies(
+            preferencesManager = preferencesManager,
+            downloadTracker = downloadTracker,
+            onTranscodeChanged = { enabled -> _uiState.update { it.copy(transcodeIncompatible = enabled) } },
+            onActiveDownloadsChanged = { ids -> _uiState.update { it.copy(activeDownloads = ids) } },
+            onDownloadedIdsChanged = { ids -> _uiState.update { it.copy(downloadedIds = ids) } }
+        )
+        viewModelScope.launch {
+            repository.getPlaylistByIdFlow(playlistId).collectLatest { playlist -> _uiState.update { it.copy(playlist = playlist) } }
+        }
+        viewModelScope.launch {
+            repository.getSongsByPlaylistFlow(playlistId).collectLatest { songs -> _uiState.update { it.copy(songs = songs) } }
+        }
         loadPlaylistDetails(forceRefresh = false)
-    }
-
-    private fun observePreferences() {
-        viewModelScope.launch {
-            preferencesManager.transcodeIncompatibleFormats.collectLatest { enabled ->
-                _uiState.update { it.copy(transcodeIncompatible = enabled) }
-            }
-        }
-    }
-
-    private fun observeDownloads() {
-        viewModelScope.launch {
-            downloadTracker.activeDownloadIds.collectLatest { activeIds ->
-                _uiState.update { it.copy(activeDownloads = activeIds) }
-            }
-        }
-        viewModelScope.launch {
-            downloadTracker.downloadedSongIds.collectLatest { downloadedIds ->
-                _uiState.update { it.copy(downloadedIds = downloadedIds) }
-            }
-        }
     }
 
     fun loadPlaylistDetails(forceRefresh: Boolean = false, isManualRefresh: Boolean = false) {
@@ -175,25 +162,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
         }
     }
 
-    private fun observeMetadata() {
-        viewModelScope.launch {
-            repository.getPlaylistByIdFlow(playlistId).collectLatest { playlist ->
-                _uiState.update { it.copy(playlist = playlist) }
-            }
-        }
-    }
-
-    private fun observeSongs() {
-        viewModelScope.launch {
-            repository.getSongsByPlaylistFlow(playlistId).collectLatest { songs ->
-                _uiState.update { it.copy(songs = songs) }
-            }
-        }
-    }
-
-    fun clearError() {
-        _uiState.update { it.copy(error = null) }
-    }
+    fun clearError() = _uiState.update { it.copy(error = null) }
 
     fun togglePinned() {
         val currentPlaylist = _uiState.value.playlist ?: return
@@ -207,16 +176,8 @@ class PlaylistDetailViewModel @AssistedInject constructor(
         }
     }
 
-    fun toggleStarSong(songId: String, star: Boolean) {
-        viewModelScope.launch {
-            try {
-                repository.starSong(songId, star)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                de.lwp2070809.speculonic.util.LogManager.e("PlaylistDetailViewModel: toggleStarSong failed", e)
-            }
-        }
-    }
+    fun toggleStarSong(songId: String, star: Boolean) =
+        viewModelScope.launchStarSong("PlaylistDetailViewModel", repository, songId, star)
 
     fun removeFromPlaylist(
         songId: String,

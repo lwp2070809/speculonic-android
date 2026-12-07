@@ -2,6 +2,9 @@ package de.lwp2070809.speculonic
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -15,14 +18,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ import de.lwp2070809.speculonic.playback.DownloadService
 import de.lwp2070809.speculonic.playback.PlaybackService
 import de.lwp2070809.speculonic.ui.MainScreen
 import de.lwp2070809.speculonic.ui.MainViewModel
+import de.lwp2070809.speculonic.ui.components.ConfirmDialog
 import de.lwp2070809.speculonic.ui.components.UpdateChangelogDialog
 import de.lwp2070809.speculonic.ui.theme.SpeculonicTheme
 import de.lwp2070809.speculonic.util.LogManager
@@ -162,12 +164,7 @@ class MainActivity : AppCompatActivity() {
                 onDismissRationale = { permissionRationaleDialog = null },
                 permissionSettingsDialog = permissionSettingsDialog,
                 onDismissSettings = { permissionSettingsDialog = null },
-                onOpenAppSettings = {
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", packageName, null)
-                    }
-                    startActivity(intent)
-                },
+                onOpenAppSettings = { openAppSettings() },
                 showCancelDownloadsDialog = showCancelDownloadsDialog,
                 onDismissCancelDownloads = { showCancelDownloadsDialog = false },
                 onConfirmCancelDownloads = {
@@ -200,33 +197,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     @Composable
+    private fun rememberPermissionRequestLauncher(
+        permission: String,
+        @StringRes titleRes: Int,
+        @StringRes rationaleRes: Int,
+        @StringRes settingsGuideRes: Int,
+        onShowRationale: (String, String, () -> Unit) -> Unit,
+        onShowSettings: (String, String) -> Unit,
+        onResult: (Boolean) -> Unit = {}
+    ): ActivityResultLauncher<String> {
+        var launcherRef: ActivityResultLauncher<String>? = null
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+            onResult(isGranted)
+            if (!isGranted) {
+                if (shouldShowRequestPermissionRationale(permission)) {
+                    onShowRationale(getString(titleRes), getString(rationaleRes)) { launcherRef?.launch(permission) }
+                } else {
+                    onShowSettings(getString(titleRes), getString(settingsGuideRes))
+                }
+            }
+        }
+        launcherRef = launcher
+        return launcher
+    }
+
+    @Composable
     private fun PermissionLaunchers(
         serverUrlState: String,
         onShowRationale: (String, String, () -> Unit) -> Unit,
         onShowSettings: (String, String) -> Unit
     ) {
         val context = LocalContext.current
-        var notificationLauncherRef: ActivityResultLauncher<String>? = null
-        val notificationPermissionLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { isGranted ->
-            if (!isGranted) {
-                if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-                    onShowRationale(
-                        getString(R.string.permission_notification_title),
-                        getString(R.string.permission_notification_rationale)
-                    ) {
-                        notificationLauncherRef?.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                } else {
-                    onShowSettings(
-                        getString(R.string.permission_notification_title),
-                        getString(R.string.permission_notification_settings_guide)
-                    )
-                }
-            }
-        }
-        notificationLauncherRef = notificationPermissionLauncher
+        val notificationPermissionLauncher = rememberPermissionRequestLauncher(
+            permission = Manifest.permission.POST_NOTIFICATIONS,
+            titleRes = R.string.permission_notification_title,
+            rationaleRes = R.string.permission_notification_rationale,
+            settingsGuideRes = R.string.permission_notification_settings_guide,
+            onShowRationale = onShowRationale,
+            onShowSettings = onShowSettings
+        )
 
         LaunchedEffect(Unit) {
             DownloadController.permissionRequests.collect {
@@ -235,36 +244,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (Build.VERSION.SDK_INT >= LOCAL_NETWORK_MIN_SDK) {
-            var localNetworkLauncherRef: ActivityResultLauncher<String>? = null
-            val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { isGranted ->
-                LogManager.i(LogTag.APP, "MainActivity: Local network permission granted = $isGranted")
-                if (!isGranted) {
-                    if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
-                        onShowRationale(
-                            getString(R.string.permission_local_network_title),
-                            getString(R.string.permission_local_network_rationale)
-                        ) {
-                            localNetworkLauncherRef?.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                        }
-                    } else {
-                        onShowSettings(
-                            getString(R.string.permission_local_network_title),
-                            getString(R.string.permission_local_network_settings_guide)
-                        )
-                    }
-                }
-            }
-            localNetworkLauncherRef = localNetworkPermissionLauncher
+            val localNetworkPermissionLauncher = rememberPermissionRequestLauncher(
+                permission = Manifest.permission.ACCESS_LOCAL_NETWORK,
+                titleRes = R.string.permission_local_network_title,
+                rationaleRes = R.string.permission_local_network_rationale,
+                settingsGuideRes = R.string.permission_local_network_settings_guide,
+                onShowRationale = onShowRationale,
+                onShowSettings = onShowSettings,
+                onResult = { LogManager.i(LogTag.APP, "MainActivity: Local network permission granted = $it") }
+            )
 
             LaunchedEffect(serverUrlState) {
                 if (serverUrlState.isNotBlank() && NetworkUtils.isLocalNetworkAddress(serverUrlState)) {
                     val granted = context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
                         PackageManager.PERMISSION_GRANTED
-                    if (!granted) {
-                        localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                    }
+                    if (!granted) localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                 }
             }
         }
@@ -282,62 +276,37 @@ class MainActivity : AppCompatActivity() {
         onConfirmCancelDownloads: () -> Unit
     ) {
         permissionRationaleDialog?.let { (title, message, onRetry) ->
-            AlertDialog(
-                onDismissRequest = onDismissRationale,
-                title = { Text(title) },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        onDismissRationale()
-                        onRetry()
-                    }) {
-                        Text(stringResource(R.string.action_grant))
-                    }
+            ConfirmDialog(
+                title = title,
+                message = message,
+                confirmText = stringResource(R.string.action_grant),
+                onConfirm = {
+                    onDismissRationale()
+                    onRetry()
                 },
-                dismissButton = {
-                    TextButton(onClick = onDismissRationale) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
+                onDismiss = onDismissRationale
             )
         }
 
         permissionSettingsDialog?.let { (title, message) ->
-            AlertDialog(
-                onDismissRequest = onDismissSettings,
-                title = { Text(title) },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        onDismissSettings()
-                        onOpenAppSettings()
-                    }) {
-                        Text(stringResource(R.string.action_go_to_settings))
-                    }
+            ConfirmDialog(
+                title = title,
+                message = message,
+                confirmText = stringResource(R.string.action_go_to_settings),
+                onConfirm = {
+                    onDismissSettings()
+                    onOpenAppSettings()
                 },
-                dismissButton = {
-                    TextButton(onClick = onDismissSettings) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
+                onDismiss = onDismissSettings
             )
         }
 
         if (showCancelDownloadsDialog) {
-            AlertDialog(
-                onDismissRequest = onDismissCancelDownloads,
-                title = { Text(stringResource(R.string.confirm_cancel_all_downloads_title)) },
-                text = { Text(stringResource(R.string.confirm_cancel_all_downloads_message)) },
-                confirmButton = {
-                    TextButton(onClick = onConfirmCancelDownloads) {
-                        Text(stringResource(R.string.confirm))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = onDismissCancelDownloads) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
+            ConfirmDialog(
+                title = stringResource(R.string.confirm_cancel_all_downloads_title),
+                message = stringResource(R.string.confirm_cancel_all_downloads_message),
+                onConfirm = onConfirmCancelDownloads,
+                onDismiss = onDismissCancelDownloads
             )
         }
     }
@@ -358,4 +327,18 @@ class MainActivity : AppCompatActivity() {
         const val LOCAL_NETWORK_MIN_SDK = 37
         const val ACTION_ASK_CANCEL_DOWNLOADS = "de.lwp2070809.speculonic.ACTION_ASK_CANCEL_DOWNLOADS"
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+internal fun Context.openAppSettings() {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", packageName, null)
+        if (findActivity() == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    startActivity(intent)
 }

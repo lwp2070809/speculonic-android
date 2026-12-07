@@ -23,12 +23,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
 
 data class NetworkStatus(val isOnline: Boolean, val isMetered: Boolean)
 
 interface NetworkMonitor {
-    val isOnline: Flow<Boolean>
     val isMetered: Flow<Boolean>
     val physicalOnline: StateFlow<Boolean>
     val networkStatus: StateFlow<NetworkStatus>
@@ -85,7 +85,7 @@ class ConnectivityManagerNetworkMonitor(
             return@callbackFlow
         }
 
-        var debounceJob: Job? = null
+        val debounceJob = AtomicReference<Job?>(null)
         val initialStatus = readCurrentNetworkStatus()
         _physicalOnline.value = initialStatus.isOnline
         val initialNetwork = connectivityManager.activeNetwork
@@ -126,17 +126,21 @@ class ConnectivityManagerNetworkMonitor(
                 val metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 _physicalOnline.value = online
                 if (online) {
-                    debounceJob?.cancel()
+                    debounceJob.getAndSet(null)?.cancel()
                     channel.trySend(NetworkStatus(true, metered))
                 } else {
-                    debounceJob?.cancel()
-                    debounceJob = launch {
-                        delay(NETWORK_LOST_RECHECK_DELAY_MS.milliseconds)
-                        val recheckStatus = readCurrentNetworkStatus()
-                        _physicalOnline.value = recheckStatus.isOnline
-                        channel.trySend(recheckStatus)
-                    }
+                    scheduleRecheck()
                 }
+            }
+
+            private fun scheduleRecheck() {
+                val newJob = launch {
+                    delay(NETWORK_LOST_RECHECK_DELAY_MS.milliseconds)
+                    val recheckStatus = readCurrentNetworkStatus()
+                    _physicalOnline.value = recheckStatus.isOnline
+                    channel.trySend(recheckStatus)
+                }
+                debounceJob.getAndSet(newJob)?.cancel()
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
@@ -151,28 +155,29 @@ class ConnectivityManagerNetworkMonitor(
             override fun onLost(network: Network) {
                 val status = readCurrentNetworkStatus(losingNetwork = network)
                 _physicalOnline.value = status.isOnline
-                debounceJob?.cancel()
-                if (status.isOnline) {
-                    channel.trySend(status)
-                }
-                debounceJob = launch {
-                    delay(NETWORK_LOST_RECHECK_DELAY_MS.milliseconds)
-                    val recheckStatus = readCurrentNetworkStatus()
-                    _physicalOnline.value = recheckStatus.isOnline
-                    channel.trySend(recheckStatus)
-                }
+                if (status.isOnline) channel.trySend(status)
+                scheduleRecheck()
             }
         }
 
         channel.trySend(initialStatus)
 
-        connectivityManager.registerDefaultNetworkCallback(callback)
-        isCallbackActive = true
+        try {
+            connectivityManager.registerDefaultNetworkCallback(callback)
+            isCallbackActive = true
+        } catch (e: Exception) {
+            isCallbackActive = false
+            LogManager.e(LogTag.NETWORK, "Failed to register default network callback", e)
+        }
 
         awaitClose {
             isCallbackActive = false
-            debounceJob?.cancel()
-            connectivityManager.unregisterNetworkCallback(callback)
+            debounceJob.getAndSet(null)?.cancel()
+            try {
+                connectivityManager.unregisterNetworkCallback(callback)
+            } catch (e: Exception) {
+                LogManager.w(LogTag.NETWORK, "Failed to unregister default network callback", e)
+            }
         }
     }
     .distinctUntilChanged()
@@ -192,8 +197,6 @@ class ConnectivityManagerNetworkMonitor(
         } else {
             readCurrentNetworkStatus()
         }
-
-    override val isOnline: Flow<Boolean> = networkStatus.map { it.isOnline }.distinctUntilChanged()
 
     override val isMetered: Flow<Boolean> = networkStatus.map { it.isMetered }.distinctUntilChanged()
 

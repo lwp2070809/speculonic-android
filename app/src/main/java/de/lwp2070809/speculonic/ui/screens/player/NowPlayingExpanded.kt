@@ -16,17 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
-import de.lwp2070809.speculonic.ui.screens.player.components.ArtworkView
 import de.lwp2070809.speculonic.ui.screens.player.components.ExtraControls
 import de.lwp2070809.speculonic.ui.screens.player.components.MainControls
 import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingTopBar
 import de.lwp2070809.speculonic.ui.screens.player.components.PlaybackSeekBar
 import de.lwp2070809.speculonic.ui.screens.player.components.SongInfo
+import de.lwp2070809.speculonic.ui.screens.player.components.SquareArtworkCard
 
 /**
  * 平板电脑/横屏宽屏沉浸式播放器双栏布局。
@@ -69,7 +67,6 @@ fun NowPlayingExpanded(
                 onShowQueue = onShowQueue
             )
 
-            // 唱片大封面：在 Layout 阶段零子组合计算 minOf(maxWidth, maxHeight) 的 1:1 最大内切正方形
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -77,22 +74,10 @@ fun NowPlayingExpanded(
                     .padding(vertical = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .layout { measurable, constraints ->
-                            val side = minOf(constraints.maxWidth, constraints.maxHeight)
-                            val placeable = measurable.measure(Constraints.fixed(side, side))
-                            layout(side, side) {
-                                placeable.placeRelative(0, 0)
-                            }
-                        }
-                        .clip(RoundedCornerShape(24.dp))
-                ) {
-                    ArtworkView(
-                        artworkId = playbackState.artworkId,
-                        artworkUri = playbackState.artworkUri
-                    )
-                }
+                SquareArtworkCard(
+                    artworkId = playbackState.artworkId,
+                    artworkUri = playbackState.artworkUri
+                )
             }
 
             // 控制底座核心区

@@ -26,6 +26,7 @@ import de.lwp2070809.speculonic.util.NetworkMonitor
 import de.lwp2070809.speculonic.util.NetworkStatus
 import de.lwp2070809.speculonic.util.PaletteUtils
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -56,68 +57,31 @@ class MainViewModel @Inject constructor(
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
     val networkStatus: StateFlow<NetworkStatus> = networkMonitor.networkStatus
 
-    val serverUrl: StateFlow<String?> = preferencesManager.serverUrl.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-        initialValue = null
-    )
+    private fun <T> Flow<T>.stateInWhileSubscribed(initialValue: T): StateFlow<T> =
+        stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS), initialValue)
 
-    val themeMode: StateFlow<ThemeMode> = preferencesManager.themeMode.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-        initialValue = ThemeMode.SYSTEM
-    )
-
-    val colorMode: StateFlow<ColorMode> = preferencesManager.colorMode.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-        initialValue = ColorMode.ALBUM_COVER
-    )
-
-    val offlineMode: StateFlow<Boolean> = preferencesManager.offlineModeEnabled.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-        initialValue = false
-    )
+    val serverUrl: StateFlow<String?> = preferencesManager.serverUrl.stateInWhileSubscribed(null)
+    val themeMode: StateFlow<ThemeMode> = preferencesManager.themeMode.stateInWhileSubscribed(ThemeMode.SYSTEM)
+    val colorMode: StateFlow<ColorMode> = preferencesManager.colorMode.stateInWhileSubscribed(ColorMode.ALBUM_COVER)
+    val offlineMode: StateFlow<Boolean> = preferencesManager.offlineModeEnabled.stateInWhileSubscribed(false)
 
     val isEffectivelyOnline: StateFlow<Boolean> = combine(
         networkMonitor.networkStatus,
         preferencesManager.offlineModeEnabled
-    ) { status, offline ->
-        status.isOnline && !offline
-    }
+    ) { status, offline -> status.isOnline && !offline }
         .distinctUntilChanged()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-            initialValue = networkMonitor.currentNetworkStatus.isOnline
-        )
+        .stateInWhileSubscribed(networkMonitor.currentNetworkStatus.isOnline)
 
     val isStreamingAllowed: StateFlow<Boolean> = combine(
         networkMonitor.networkStatus,
         preferencesManager.mobilePlayAllowed,
         preferencesManager.offlineModeEnabled
-    ) { status, allowed, offline ->
-        status.isOnline && (!status.isMetered || allowed) && !offline
-    }
+    ) { status, allowed, offline -> status.isOnline && (!status.isMetered || allowed) && !offline }
         .distinctUntilChanged()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-            initialValue = networkMonitor.currentNetworkStatus.let { it.isOnline && !it.isMetered }
-        )
+        .stateInWhileSubscribed(networkMonitor.currentNetworkStatus.let { it.isOnline && !it.isMetered })
 
-    val savedSeedColorLight: StateFlow<Int?> = preferencesManager.lastSeedColorLight.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-        initialValue = null
-    )
-
-    val savedSeedColorDark: StateFlow<Int?> = preferencesManager.lastSeedColorDark.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS),
-        initialValue = null
-    )
+    val savedSeedColorLight: StateFlow<Int?> = preferencesManager.lastSeedColorLight.stateInWhileSubscribed(null)
+    val savedSeedColorDark: StateFlow<Int?> = preferencesManager.lastSeedColorDark.stateInWhileSubscribed(null)
 
     private val _activeSeedColor = MutableStateFlow<Color?>(null)
     val activeSeedColor: StateFlow<Color?> = _activeSeedColor.asStateFlow()

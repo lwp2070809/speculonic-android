@@ -46,13 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -96,7 +99,7 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun WidgetConfigureScreen() {
-        var alpha by remember { mutableFloatStateOf(DEFAULT_WIDGET_ALPHA) }
+        var alpha by remember { mutableFloatStateOf(WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA) }
         val scope = rememberCoroutineScope()
 
         LaunchedEffect(appWidgetId) {
@@ -184,12 +187,17 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
                         Spacer(modifier = Modifier.height(16.dp))
 
                         val sliderState = remember {
-                            SliderState(value = DEFAULT_WIDGET_ALPHA, trackRange = 0.10f..1.0f)
+                            SliderState(value = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA, trackRange = 0.10f..1.0f)
                         }
-                        sliderState.value = alpha
+                        LaunchedEffect(alpha) {
+                            if (sliderState.value != alpha) sliderState.value = alpha
+                        }
                         Slider(
                             state = sliderState,
-                            onValueChange = { alpha = it },
+                            onValueChange = {
+                                alpha = it
+                                sliderState.value = it
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -214,27 +222,18 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun loadInitialWidgetAlpha(): Float {
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return DEFAULT_WIDGET_ALPHA
-        return try {
-            val manager = GlanceAppWidgetManager(this@SpeculonicWidgetConfigureActivity)
-            val glanceId = manager.getGlanceIdBy(appWidgetId)
-            val prefs = withContext(Dispatchers.IO) {
-                getAppWidgetState(
-                    this@SpeculonicWidgetConfigureActivity,
-                    PreferencesGlanceStateDefinition,
-                    glanceId
-                )
-            }
-            prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: DEFAULT_WIDGET_ALPHA
-        } catch (e: Exception) {
-            LogManager.w("Failed to read initial widget alpha: ${e.message}")
-            DEFAULT_WIDGET_ALPHA
-        }
-    }
+    private fun resolveGlanceId(): GlanceId? =
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) null else GlanceAppWidgetManager(this).getGlanceIdBy(appWidgetId)
 
-    private companion object {
-        const val DEFAULT_WIDGET_ALPHA = 0.85f
+    private suspend fun loadInitialWidgetAlpha(): Float = try {
+        val glanceId = resolveGlanceId() ?: return WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
+        val prefs = withContext(Dispatchers.IO) {
+            getAppWidgetState(this@SpeculonicWidgetConfigureActivity, PreferencesGlanceStateDefinition, glanceId)
+        }
+        prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
+    } catch (e: Exception) {
+        LogManager.w("Failed to read initial widget alpha: ${e.message}")
+        WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
     }
 
     @Composable
@@ -246,9 +245,7 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
                 .height(120.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        colors = listOf(Color(0xFF2E3440), Color(0xFF4C566A), Color(0xFF3B4252))
-                    )
+                    Brush.linearGradient(colors = listOf(Color(0xFF2E3440), Color(0xFF4C566A), Color(0xFF3B4252)))
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -305,55 +302,33 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_symbol_pause),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_symbol_skip_next),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        PreviewControlIcon(R.drawable.ic_symbol_pause, MaterialTheme.colorScheme.primary, 24.dp)
+                        PreviewControlIcon(R.drawable.ic_symbol_skip_next, MaterialTheme.colorScheme.onSurfaceVariant, 22.dp)
                     }
                 }
             }
         }
     }
 
+    @Composable
+    private fun PreviewControlIcon(iconRes: Int, tint: Color, iconSize: Dp) {
+        Box(modifier = Modifier.size(36.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painter = painterResource(iconRes), contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+        }
+    }
+
     private suspend fun saveWidgetConfig(selectedAlpha: Float) {
-        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            try {
-                val manager = GlanceAppWidgetManager(this)
-                val glanceId = manager.getGlanceIdBy(appWidgetId)
-                updateAppWidgetState(this, glanceId) { prefs ->
-                    prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] = selectedAlpha
-                }
+        try {
+            resolveGlanceId()?.let { glanceId ->
+                updateAppWidgetState(this, glanceId) { it[WidgetStateKeys.KEY_BACKGROUND_ALPHA] = selectedAlpha }
                 SpeculonicMusicWidget().update(this, glanceId)
                 // 补全新增微件即时数据拉取与填充，对齐官方配置 Activity 必须主动请求初始刷新的规范
-                SpeculonicWidgetUpdater.enqueueUpdate(this@SpeculonicWidgetConfigureActivity)
-            } catch (e: Exception) {
-                LogManager.w("Failed to save widget config: ${e.message}")
+                SpeculonicWidgetUpdater.enqueueUpdate(this)
             }
+        } catch (e: Exception) {
+            LogManager.w("Failed to save widget config: ${e.message}")
         }
-        val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-        setResult(Activity.RESULT_OK, resultValue)
+        setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         finish()
     }
 }

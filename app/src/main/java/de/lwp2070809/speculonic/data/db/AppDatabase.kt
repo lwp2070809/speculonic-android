@@ -44,226 +44,113 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun musicDao(): MusicDao
 
     companion object {
-        
-        
-        val MIGRATION_14_15 = object : Migration(14, 15) {
+        private fun migration(from: Int, to: Int, vararg sql: String) = object : Migration(from, to) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS playlist_song_cross_ref_new (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        playlistId TEXT NOT NULL,
-                        songId TEXT NOT NULL,
-                        `order` INTEGER NOT NULL
-                    )
-                """.trimIndent())
-                
-                db.execSQL("""
-                    INSERT INTO playlist_song_cross_ref_new (playlistId, songId, `order`)
-                    SELECT playlistId, songId, `order` FROM playlist_song_cross_ref
-                """.trimIndent())
-                
-                db.execSQL("DROP TABLE playlist_song_cross_ref")
-                
-                db.execSQL("ALTER TABLE playlist_song_cross_ref_new RENAME TO playlist_song_cross_ref")
-                
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_playlist_song_cross_ref_playlistId_songId_order " +
-                        "ON playlist_song_cross_ref (playlistId, songId, `order`)"
-                )
+                sql.forEach(db::execSQL)
             }
         }
 
-        
-        val MIGRATION_15_16 = object : Migration(15, 16) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `song_interaction_stats` (
-                        `songId` TEXT NOT NULL, 
-                        `clickCount` INTEGER NOT NULL, 
-                        `skipCount` INTEGER NOT NULL, 
-                        `completeCount` INTEGER NOT NULL, 
-                        `lastInteractionTime` INTEGER NOT NULL, 
-                        PRIMARY KEY(`songId`)
-                    )
-                """.trimIndent())
-            }
-        }
-
-        
-        val MIGRATION_16_17 = object : Migration(16, 17) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("DROP TABLE IF EXISTS `song_interaction_stats`")
-            }
-        }
-
-        
-        val MIGRATION_17_18 = object : Migration(17, 18) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE playlists ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
-            }
-        }
-
-                val MIGRATION_18_19 = object : Migration(18, 19) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE playlists ADD COLUMN `public` INTEGER NOT NULL DEFAULT 0")
-            }
-        }
-
-val MIGRATION_19_20 = object : Migration(19, 20) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_albumId_track` ON `songs` (`albumId`, `track`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_artistId_title` ON `songs` (`artistId`, `title`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_starred` ON `songs` (`starred`)")
-            }
-        }
-
-        val MIGRATION_20_21 = object : Migration(20, 21) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("""
-                    CREATE TABLE IF NOT EXISTS playlist_song_cross_ref_new (
-                        playlistId TEXT NOT NULL,
-                        songId TEXT NOT NULL,
-                        `order` INTEGER NOT NULL,
-                        PRIMARY KEY(playlistId, songId, `order`)
-                    )
-                """.trimIndent())
-                
-                db.execSQL("""
-                    INSERT INTO playlist_song_cross_ref_new (playlistId, songId, `order`)
-                    SELECT playlistId, songId, `order` FROM playlist_song_cross_ref
-                    GROUP BY playlistId, songId, `order`
-                """.trimIndent())
-                
-                db.execSQL("DROP TABLE playlist_song_cross_ref")
-                
-                db.execSQL("ALTER TABLE playlist_song_cross_ref_new RENAME TO playlist_song_cross_ref")
-                
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS index_playlist_song_cross_ref_playlistId_songId_order " +
-                        "ON playlist_song_cross_ref (playlistId, songId, `order`)"
-                )
-            }
-        }
-
-        val MIGRATION_21_22 = object : Migration(21, 22) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                // Schema-only version bump; no DDL changes required.
-            }
-        }
-
-        val MIGRATION_22_23 = object : Migration(22, 23) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE songs ADD COLUMN isTranscoded INTEGER NOT NULL DEFAULT 0")
-            }
-        }
-
-        val MIGRATION_23_24 = object : Migration(23, 24) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_albums_artistId` ON `albums` (`artistId`)")
-            }
-        }
-
-        val MIGRATION_24_25 = object : Migration(24, 25) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE songs ADD COLUMN discNumber INTEGER DEFAULT NULL")
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_songs_albumId_discNumber_track` " +
-                        "ON `songs` (`albumId`, `discNumber`, `track`)"
-                )
-                db.execSQL("ALTER TABLE albums ADD COLUMN discTitlesJson TEXT DEFAULT NULL")
-            }
-        }
-
-        val MIGRATION_25_26 = object : Migration(25, 26) {
-            override fun migrate(db: SupportSQLiteDatabase) {
+        @Suppress("MagicNumber")
+        val ALL_MIGRATIONS = arrayOf(
+            migration(
+                14, 15,
+                "CREATE TABLE IF NOT EXISTS playlist_song_cross_ref_new (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, playlistId TEXT NOT NULL, " +
+                    "songId TEXT NOT NULL, `order` INTEGER NOT NULL)",
+                "INSERT INTO playlist_song_cross_ref_new (playlistId, songId, `order`) " +
+                    "SELECT playlistId, songId, `order` FROM playlist_song_cross_ref",
+                "DROP TABLE playlist_song_cross_ref",
+                "ALTER TABLE playlist_song_cross_ref_new RENAME TO playlist_song_cross_ref",
+                "CREATE INDEX IF NOT EXISTS index_playlist_song_cross_ref_playlistId_songId_order " +
+                    "ON playlist_song_cross_ref (playlistId, songId, `order`)"
+            ),
+            migration(
+                15, 16,
+                "CREATE TABLE IF NOT EXISTS `song_interaction_stats` (`songId` TEXT NOT NULL, " +
+                    "`clickCount` INTEGER NOT NULL, `skipCount` INTEGER NOT NULL, " +
+                    "`completeCount` INTEGER NOT NULL, `lastInteractionTime` INTEGER NOT NULL, PRIMARY KEY(`songId`))"
+            ),
+            migration(16, 17, "DROP TABLE IF EXISTS `song_interaction_stats`"),
+            migration(17, 18, "ALTER TABLE playlists ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"),
+            migration(18, 19, "ALTER TABLE playlists ADD COLUMN `public` INTEGER NOT NULL DEFAULT 0"),
+            migration(
+                19, 20,
+                "CREATE INDEX IF NOT EXISTS `index_songs_albumId_track` ON `songs` (`albumId`, `track`)",
+                "CREATE INDEX IF NOT EXISTS `index_songs_artistId_title` ON `songs` (`artistId`, `title`)",
+                "CREATE INDEX IF NOT EXISTS `index_songs_starred` ON `songs` (`starred`)"
+            ),
+            migration(
+                20, 21,
+                "CREATE TABLE IF NOT EXISTS playlist_song_cross_ref_new (" +
+                    "playlistId TEXT NOT NULL, songId TEXT NOT NULL, `order` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(playlistId, songId, `order`))",
+                "INSERT INTO playlist_song_cross_ref_new (playlistId, songId, `order`) " +
+                    "SELECT playlistId, songId, `order` FROM playlist_song_cross_ref " +
+                    "GROUP BY playlistId, songId, `order`",
+                "DROP TABLE playlist_song_cross_ref",
+                "ALTER TABLE playlist_song_cross_ref_new RENAME TO playlist_song_cross_ref",
+                "CREATE INDEX IF NOT EXISTS index_playlist_song_cross_ref_playlistId_songId_order " +
+                    "ON playlist_song_cross_ref (playlistId, songId, `order`)"
+            ),
+            // Schema-only version bump; no DDL changes required.
+            migration(21, 22),
+            migration(22, 23, "ALTER TABLE songs ADD COLUMN isTranscoded INTEGER NOT NULL DEFAULT 0"),
+            migration(23, 24, "CREATE INDEX IF NOT EXISTS `index_albums_artistId` ON `albums` (`artistId`)"),
+            migration(
+                24, 25,
+                "ALTER TABLE songs ADD COLUMN discNumber INTEGER DEFAULT NULL",
+                "CREATE INDEX IF NOT EXISTS `index_songs_albumId_discNumber_track` " +
+                    "ON `songs` (`albumId`, `discNumber`, `track`)",
+                "ALTER TABLE albums ADD COLUMN discTitlesJson TEXT DEFAULT NULL"
+            ),
+            migration(
+                25, 26,
                 // 启用外键约束前先剔除历史孤儿行，避免迁移期重插触发 CONSTRAINT 异常
-                db.execSQL("DELETE FROM `album_list_items` WHERE `albumId` NOT IN (SELECT `id` FROM `albums`)")
-                db.execSQL(
-                    "DELETE FROM `playlist_song_cross_ref` " +
-                        "WHERE `playlistId` NOT IN (SELECT `id` FROM `playlists`) OR `songId` NOT IN (SELECT `id` FROM `songs`)"
-                )
-                db.execSQL("DELETE FROM `playback_queue` WHERE `songId` NOT IN (SELECT `id` FROM `songs`)")
-
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `album_list_items_new` (" +
-                        "`listType` TEXT NOT NULL, `albumId` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, " +
-                        "PRIMARY KEY(`listType`, `albumId`), " +
-                        "FOREIGN KEY(`albumId`) REFERENCES `albums`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "INSERT INTO `album_list_items_new` (`listType`, `albumId`, `orderIndex`) " +
-                        "SELECT `listType`, `albumId`, `orderIndex` FROM `album_list_items`"
-                )
-                db.execSQL("DROP TABLE `album_list_items`")
-                db.execSQL("ALTER TABLE `album_list_items_new` RENAME TO `album_list_items`")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_album_list_items_albumId` ON `album_list_items` (`albumId`)")
-
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `playlist_song_cross_ref_new` (" +
-                        "`playlistId` TEXT NOT NULL, `songId` TEXT NOT NULL, `order` INTEGER NOT NULL, " +
-                        "PRIMARY KEY(`playlistId`, `songId`, `order`), " +
-                        "FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
-                        "FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "INSERT INTO `playlist_song_cross_ref_new` (`playlistId`, `songId`, `order`) " +
-                        "SELECT `playlistId`, `songId`, `order` FROM `playlist_song_cross_ref`"
-                )
-                db.execSQL("DROP TABLE `playlist_song_cross_ref`")
-                db.execSQL("ALTER TABLE `playlist_song_cross_ref_new` RENAME TO `playlist_song_cross_ref`")
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_playlistId_songId_order` " +
-                        "ON `playlist_song_cross_ref` (`playlistId`, `songId`, `order`)"
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_songId` ON `playlist_song_cross_ref` (`songId`)")
-
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `playback_queue_new` (" +
-                        "`orderIndex` INTEGER NOT NULL, `songId` TEXT NOT NULL, PRIMARY KEY(`orderIndex`), " +
-                        "FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "INSERT INTO `playback_queue_new` (`orderIndex`, `songId`) " +
-                        "SELECT `orderIndex`, `songId` FROM `playback_queue`"
-                )
-                db.execSQL("DROP TABLE `playback_queue`")
-                db.execSQL("ALTER TABLE `playback_queue_new` RENAME TO `playback_queue`")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playback_queue_songId` ON `playback_queue` (`songId`)")
-            }
-        }
-
-        val MIGRATION_26_27 = object : Migration(26, 27) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("DROP INDEX IF EXISTS `index_songs_albumId_track`")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_coverArt` ON `songs` (`coverArt`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_parent` ON `songs` (`parent`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_isFullyCached` ON `songs` (`isFullyCached`)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_songs_title` ON `songs` (`title`)")
-
-                db.execSQL("DROP INDEX IF EXISTS `index_playlist_song_cross_ref_playlistId_songId_order`")
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_playlistId_order` " +
-                        "ON `playlist_song_cross_ref` (`playlistId`, `order`)"
-                )
-            }
-        }
-
-                val ALL_MIGRATIONS = arrayOf(
-            MIGRATION_14_15,
-            MIGRATION_15_16,
-            MIGRATION_16_17,
-            MIGRATION_17_18,
-            MIGRATION_18_19,
-            MIGRATION_19_20,
-            MIGRATION_20_21,
-            MIGRATION_21_22,
-            MIGRATION_22_23,
-            MIGRATION_23_24,
-            MIGRATION_24_25,
-            MIGRATION_25_26,
-            MIGRATION_26_27
+                "DELETE FROM `album_list_items` WHERE `albumId` NOT IN (SELECT `id` FROM `albums`)",
+                "DELETE FROM `playlist_song_cross_ref` " +
+                    "WHERE `playlistId` NOT IN (SELECT `id` FROM `playlists`) OR `songId` NOT IN (SELECT `id` FROM `songs`)",
+                "DELETE FROM `playback_queue` WHERE `songId` NOT IN (SELECT `id` FROM `songs`)",
+                "CREATE TABLE IF NOT EXISTS `album_list_items_new` (" +
+                    "`listType` TEXT NOT NULL, `albumId` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`listType`, `albumId`), " +
+                    "FOREIGN KEY(`albumId`) REFERENCES `albums`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "INSERT INTO `album_list_items_new` (`listType`, `albumId`, `orderIndex`) " +
+                    "SELECT `listType`, `albumId`, `orderIndex` FROM `album_list_items`",
+                "DROP TABLE `album_list_items`",
+                "ALTER TABLE `album_list_items_new` RENAME TO `album_list_items`",
+                "CREATE INDEX IF NOT EXISTS `index_album_list_items_albumId` ON `album_list_items` (`albumId`)",
+                "CREATE TABLE IF NOT EXISTS `playlist_song_cross_ref_new` (" +
+                    "`playlistId` TEXT NOT NULL, `songId` TEXT NOT NULL, `order` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`playlistId`, `songId`, `order`), " +
+                    "FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "INSERT INTO `playlist_song_cross_ref_new` (`playlistId`, `songId`, `order`) " +
+                    "SELECT `playlistId`, `songId`, `order` FROM `playlist_song_cross_ref`",
+                "DROP TABLE `playlist_song_cross_ref`",
+                "ALTER TABLE `playlist_song_cross_ref_new` RENAME TO `playlist_song_cross_ref`",
+                "CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_playlistId_songId_order` " +
+                    "ON `playlist_song_cross_ref` (`playlistId`, `songId`, `order`)",
+                "CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_songId` ON `playlist_song_cross_ref` (`songId`)",
+                "CREATE TABLE IF NOT EXISTS `playback_queue_new` (" +
+                    "`orderIndex` INTEGER NOT NULL, `songId` TEXT NOT NULL, PRIMARY KEY(`orderIndex`), " +
+                    "FOREIGN KEY(`songId`) REFERENCES `songs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "INSERT INTO `playback_queue_new` (`orderIndex`, `songId`) " +
+                    "SELECT `orderIndex`, `songId` FROM `playback_queue`",
+                "DROP TABLE `playback_queue`",
+                "ALTER TABLE `playback_queue_new` RENAME TO `playback_queue`",
+                "CREATE INDEX IF NOT EXISTS `index_playback_queue_songId` ON `playback_queue` (`songId`)"
+            ),
+            migration(
+                26, 27,
+                "DROP INDEX IF EXISTS `index_songs_albumId_track`",
+                "CREATE INDEX IF NOT EXISTS `index_songs_coverArt` ON `songs` (`coverArt`)",
+                "CREATE INDEX IF NOT EXISTS `index_songs_parent` ON `songs` (`parent`)",
+                "CREATE INDEX IF NOT EXISTS `index_songs_isFullyCached` ON `songs` (`isFullyCached`)",
+                "CREATE INDEX IF NOT EXISTS `index_songs_title` ON `songs` (`title`)",
+                "DROP INDEX IF EXISTS `index_playlist_song_cross_ref_playlistId_songId_order`",
+                "CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_playlistId_order` " +
+                    "ON `playlist_song_cross_ref` (`playlistId`, `order`)"
+            )
         )
     }
 }
-
