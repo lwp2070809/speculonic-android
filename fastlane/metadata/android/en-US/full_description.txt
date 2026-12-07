@@ -1,0 +1,11 @@
+Speculonic is a native Android music client built around a local-mirror design for Subsonic (v1.16.1) and OpenSubsonic self-hosted music servers.
+
+It synchronizes your server library metadata to a local database and prioritizes fetching and caching original audio files and album artwork, delivering smooth offline playback strictly consistent with your server.
+
+<b>Key Features</b>
+<ul>
+<li><b>Native Android Architecture:</b> Built with Jetpack Compose and Kotlin using Media3 ExoPlayer as the playback engine, with adaptive responsive layouts for phones and tablets.</li>
+<li><b>Subsonic Local Mirror:</b> Incremental metadata sync persisted to a local database with offline library search, plus built-in consistency checks to detect and repair discrepancies between cached files and your server.</li>
+<li><b>Car Connectivity and Synced Lyrics:</b> Time-synced lyrics playback and car Bluetooth detection that pushes real-time synced lyrics to car dashboards over AVRCP.</li>
+<li><b>Theme System:</b> Dark theme support with dynamic color extraction and contrast checks from album artwork, offering Gaussian-blurred and glow-gradient player backgrounds.</li>
+</ul>

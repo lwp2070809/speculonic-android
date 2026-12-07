@@ -65,7 +65,9 @@ jobs:
 
       - run: ./gradlew :app:lintFdroidRelease
 
-      - run: ./gradlew assembleRelease
+      - run: ./gradlew :app:assembleGithubRelease
+
+      - run: ./gradlew :app:assembleFdroidRelease
 
       - name: Get build-tools version
         run: |
@@ -82,45 +84,56 @@ jobs:
         run: |
           BUILD_TOOL_PATH="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
           mkdir -p app/build/outputs/apk/release/
-          
-          FLAVORS=("github" "fdroid")
+
           ABIS=("arm64-v8a" "x86_64")
-          
+
+          process_apk() {
+            local unsigned_apk="$1"
+            local aligned_apk="$2"
+            local signed_name="$3"
+            local unsigned_name="$4"
+
+            if [ ! -f "$unsigned_apk" ]; then
+              echo "::error::Expected APK not found: $unsigned_apk"
+              return 1
+            fi
+
+            if [ -n "$SIGNING_KEY_VAL" ]; then
+              "$BUILD_TOOL_PATH/zipalign" -f -v 4 "$unsigned_apk" "$aligned_apk"
+              "$BUILD_TOOL_PATH/apksigner" sign --ks release.keystore \
+                --ks-key-alias "$SIGNING_KEY_ALIAS" \
+                --ks-pass env:KEY_STORE_PASSWORD \
+                --key-pass env:KEY_PASSWORD \
+                --out "app/build/outputs/apk/release/$signed_name" "$aligned_apk"
+              rm -f "$aligned_apk" "$unsigned_apk"
+            else
+              cp "$unsigned_apk" "app/build/outputs/apk/release/$unsigned_name"
+            fi
+          }
+
           if [ -n "$SIGNING_KEY_VAL" ]; then
             echo "$SIGNING_KEY_VAL" | base64 -d > release.keystore
-            
-            for flavor in "${FLAVORS[@]}"; do
-              for abi in "${ABIS[@]}"; do
-                UNSIGNED_APK="app/build/outputs/apk/${flavor}/release/app-${flavor}-${abi}-release-unsigned.apk"
-                ALIGNED_APK="app/build/outputs/apk/${flavor}/release/${flavor}-${abi}-aligned.apk"
-                SIGNED_APK="app/build/outputs/apk/release/speculonic-${abi}-${flavor}.apk"
-                
-                if [ -f "$UNSIGNED_APK" ]; then
-                  $BUILD_TOOL_PATH/zipalign -v 4 "$UNSIGNED_APK" "$ALIGNED_APK"
-                  $BUILD_TOOL_PATH/apksigner sign --ks release.keystore \
-                    --ks-key-alias "$SIGNING_KEY_ALIAS" \
-                    --ks-pass env:KEY_STORE_PASSWORD \
-                    --key-pass env:KEY_PASSWORD \
-                    --out "$SIGNED_APK" "$ALIGNED_APK"
-                  
-                  rm -f "$ALIGNED_APK" "$UNSIGNED_APK"
-                fi
-              done
-            done
-            
-            rm -f release.keystore
-            echo "Release APKs are signed and ready."
+            trap 'rm -f release.keystore' EXIT
           else
             echo "Signing key is empty. Copying unsigned APKs."
-            for flavor in "${FLAVORS[@]}"; do
-              for abi in "${ABIS[@]}"; do
-                UNSIGNED_APK="app/build/outputs/apk/${flavor}/release/app-${flavor}-${abi}-release-unsigned.apk"
-                DEST_APK="app/build/outputs/apk/release/speculonic-${abi}-${flavor}-unsigned.apk"
-                if [ -f "$UNSIGNED_APK" ]; then
-                  cp "$UNSIGNED_APK" "$DEST_APK"
-                fi
-              done
-            done
+          fi
+
+          for abi in "${ABIS[@]}"; do
+            process_apk \
+              "app/build/outputs/apk/github/release/app-github-${abi}-release-unsigned.apk" \
+              "app/build/outputs/apk/github/release/github-${abi}-aligned.apk" \
+              "speculonic-${abi}-github.apk" \
+              "speculonic-${abi}-github-unsigned.apk"
+          done
+
+          process_apk \
+            "app/build/outputs/apk/fdroid/release/app-fdroid-universal-release-unsigned.apk" \
+            "app/build/outputs/apk/fdroid/release/fdroid-universal-aligned.apk" \
+            "speculonic-universal-fdroid.apk" \
+            "speculonic-universal-fdroid-unsigned.apk"
+
+          if [ -n "$SIGNING_KEY_VAL" ]; then
+            echo "Release APKs are signed and ready."
           fi
 
       - name: Prepare APK outputs

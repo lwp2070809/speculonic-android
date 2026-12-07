@@ -76,7 +76,7 @@ If you distribute a modified version of this software:
 
 | <code>             Home             </code> | <code>            Player            </code> | <code>           Settings           </code> |
 | :---: | :---: | :---: |
-| <img src="screenshot/discover.png" width="250" /> | <img src="screenshot/player.png" width="250" /> | <img src="screenshot/settings.png" width="250" /> |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="250" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="250" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="250" /> |
 
 ---
 

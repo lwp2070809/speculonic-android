@@ -1,6 +1,7 @@
 import java.io.FileInputStream
 import java.util.Properties
 import com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+import com.android.build.api.variant.VariantOutputConfiguration.OutputType
 
 plugins {
     alias(libs.plugins.android.application)
@@ -31,14 +32,11 @@ android {
 
         if (!injectedAbi.isNullOrBlank()) {
             ndk {
-                val targetAbis = injectedAbi.split(",")
+                val targetAbis = injectedAbi
+                    .split(",")
                     .map { it.trim() }
                     .filter { it in supportedAbis }
-                if (targetAbis.isNotEmpty()) {
-                    abiFilters.addAll(targetAbis)
-                } else {
-                    abiFilters.addAll(supportedAbis)
-                }
+                abiFilters.addAll(if (targetAbis.isNotEmpty()) targetAbis else supportedAbis)
             }
         }
     }
@@ -49,8 +47,14 @@ android {
                 isEnable = true
                 reset()
                 include(*supportedAbis.toTypedArray())
-                isUniversalApk = false
+                isUniversalApk = true
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**")
         }
     }
 
@@ -131,15 +135,30 @@ android {
     }
 }
 
-val abiCodes = mapOf("x86_64" to 1, "arm64-v8a" to 2)
+val abiCodes = mapOf("arm64-v8a" to 2, "x86_64" to 3)
 
 androidComponents {
     onVariants { variant ->
+        val isFdroid = variant.flavorName == "fdroid"
         variant.outputs.forEach { output ->
-            val name = output.filters.find { it.filterType == ABI }?.identifier
-            val baseAbiCode = abiCodes[name]
-            if (baseAbiCode != null) {
-                output.versionCode.set(baseAbiCode * 1000 + (output.versionCode.get() ?: 0))
+            when (output.outputType) {
+                OutputType.ONE_OF_MANY -> {
+                    if (isFdroid) {
+                        output.enabled.set(false)
+                    } else {
+                        val name = output.filters.find { it.filterType == ABI }?.identifier
+                        val baseAbiCode = abiCodes[name]
+                        if (baseAbiCode != null) {
+                            output.versionCode.set(baseAbiCode * 1000 + (output.versionCode.get() ?: 0))
+                        }
+                    }
+                }
+                OutputType.UNIVERSAL -> {
+                    if (!isFdroid) {
+                        output.enabled.set(false)
+                    }
+                }
+                OutputType.SINGLE -> Unit
             }
         }
     }
@@ -217,8 +236,10 @@ detekt {
 
 
 val localGradle = file("${rootDir}/local.gradle.kts")
-val isFdroidTask = gradle.startParameter.taskNames.any { it.contains("fdroid", ignoreCase = true) }
-if (localGradle.exists() && !isFdroidTask) {
+val isFdroidOnlyTask = gradle.startParameter.taskNames.let { tasks ->
+    tasks.isNotEmpty() && tasks.all { it.contains("fdroid", ignoreCase = true) }
+}
+if (localGradle.exists() && !isFdroidOnlyTask) {
     apply(from = localGradle)
 }
 
