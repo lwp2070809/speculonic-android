@@ -9,7 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  */
 object WidgetStateKeys {
     const val DEFAULT_BACKGROUND_ALPHA = 0.85f
-    const val COVER_PRELOAD_DP = 120
+    const val COVER_PRELOAD_DP = 180
 
     val KEY_SONG_ID = stringPreferencesKey("song_id")
     val KEY_TITLE = stringPreferencesKey("title")

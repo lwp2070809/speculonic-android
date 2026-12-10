@@ -13,14 +13,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -48,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -130,93 +135,111 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
             },
             containerColor = MaterialTheme.colorScheme.surface
         ) { innerPadding ->
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                    .consumeWindowInsets(innerPadding),
+                contentAlignment = Alignment.TopCenter
             ) {
-                Text(
-                    text = stringResource(R.string.widget_preview),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                WidgetPreviewBox(alpha = alpha)
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    )
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
                     Column(
                         modifier = Modifier
+                            .weight(1f)
                             .fillMaxWidth()
-                            .padding(20.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
-                        Row(
+                        Text(
+                            text = stringResource(R.string.widget_preview),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        WidgetPreviewBox(alpha = alpha)
+
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            )
                         ) {
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.widget_opacity),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.widget_opacity_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.widget_opacity),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.widget_opacity_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "${(alpha * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                val sliderState = remember {
+                                    SliderState(
+                                        value = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA,
+                                        trackRange = 0.10f..1.0f
+                                    )
+                                }
+                                LaunchedEffect(alpha) {
+                                    if (sliderState.value != alpha) sliderState.value = alpha
+                                }
+                                Slider(
+                                    state = sliderState,
+                                    onValueChange = {
+                                        alpha = it
+                                        sliderState.value = it
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Text(
-                                text = "${(alpha * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                        val sliderState = remember {
-                            SliderState(value = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA, trackRange = 0.10f..1.0f)
-                        }
-                        LaunchedEffect(alpha) {
-                            if (sliderState.value != alpha) sliderState.value = alpha
-                        }
-                        Slider(
-                            state = sliderState,
-                            onValueChange = {
-                                alpha = it
-                                sliderState.value = it
-                            },
-                            modifier = Modifier.fillMaxWidth()
+                    Button(
+                        onClick = { scope.launch { saveWidgetConfig(alpha) } },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(26.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_save),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                Button(
-                    onClick = { scope.launch { saveWidgetConfig(alpha) } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(26.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_save),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
         }
@@ -238,6 +261,7 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
 
     @Composable
     private fun WidgetPreviewBox(alpha: Float) {
+        val widgetCornerRadius = dimensionResource(android.R.dimen.system_app_widget_background_radius)
         // 模拟桌面壁纸环境底色
         Box(
             modifier = Modifier
@@ -254,7 +278,7 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
                     .height(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(widgetCornerRadius))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
