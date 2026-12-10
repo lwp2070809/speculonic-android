@@ -1,5 +1,8 @@
 package de.lwp2070809.speculonic.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,12 +24,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.ui.components.songdetail.Id3Tab
@@ -34,6 +38,7 @@ import de.lwp2070809.speculonic.ui.components.songdetail.LocalDbTab
 import de.lwp2070809.speculonic.ui.components.songdetail.RemoteTab
 import de.lwp2070809.speculonic.ui.composition.LocalNavigator
 import de.lwp2070809.speculonic.ui.navigation.AppRoute
+import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.launch
 
 @Composable
@@ -67,6 +72,30 @@ fun SongDetailDialog(
 
     val pagerState = rememberPagerState(pageCount = { 3 })
     val failedToFetchRemoteMsg = stringResource(R.string.failed_to_fetch_remote)
+    val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.copied_to_clipboard)
+    val copyActionLabel = stringResource(R.string.action_copy)
+    val onCopyValue: (String, String) -> Unit = remember(context, copiedMessage) {
+        var activeToast: Toast? = null
+        { label, value ->
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            val copied = if (clipboard != null) {
+                try {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+                    true
+                } catch (e: RuntimeException) {
+                    LogManager.w("SongDetailDialog: Failed to copy value", e)
+                    false
+                }
+            } else {
+                false
+            }
+            if (copied) {
+                activeToast?.cancel()
+                activeToast = Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).apply { show() }
+            }
+        }
+    }
 
     val localUri = songEntity?.takeIf { it.id == song.id && it.isFullyCached }?.localUri
     DisposableEffect(viewModel, song.id, localUri) {
@@ -128,9 +157,17 @@ fun SongDetailDialog(
                                 sha1 = if (uiState.localUri == localUri) uiState.sha1 else Sha1State.Ready,
                                 onCalculate = { localUri?.let { viewModel.loadSha1(song.id, it) } },
                                 onAlbumClick = handleNavigateToAlbum,
-                                onArtistClick = handleNavigateToArtist
+                                onArtistClick = handleNavigateToArtist,
+                                onCopy = onCopyValue,
+                                copyActionLabel = copyActionLabel
                             )
-                            1 -> Id3Tab(uiState.id3Metadata, localUri != null, uiState.id3Limit)
+                            1 -> Id3Tab(
+                                id3Metadata = uiState.id3Metadata,
+                                isCached = localUri != null,
+                                limit = uiState.id3Limit,
+                                onCopy = onCopyValue,
+                                copyActionLabel = copyActionLabel
+                            )
                             2 -> RemoteTab(songEntity, uiState.remoteSong, uiState.remoteLoading, uiState.remoteError)
                         }
                     }

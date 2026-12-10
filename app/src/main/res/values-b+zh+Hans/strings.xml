@@ -468,4 +468,6 @@
     <string name="sha1_failed">读取文件失败，可重新计算。</string>
     <string name="id3_copy_limit">解析此文件的标签需要超过 256 MiB 的临时副本，已跳过。</string>
     <string name="id3_copy_space">临时空间不足，解析标签需至少保留 128 MiB 可用空间。</string>
+    <string name="copied_to_clipboard">已复制到剪贴板</string>
+    <string name="action_copy">复制</string>
 </resources>

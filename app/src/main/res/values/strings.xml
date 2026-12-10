@@ -476,4 +476,6 @@
     <string name="sha1_failed">Could not read the file. Try again.</string>
     <string name="id3_copy_limit">Reading these tags requires a temporary copy larger than 256 MiB.</string>
     <string name="id3_copy_space">Reading these tags requires a temporary copy with at least 128 MiB of storage left free.</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="action_copy">Copy</string>
 </resources>
