@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,10 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.ui.components.EmptyStateView
 import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.filterPlayableSongs
@@ -62,6 +64,7 @@ import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
 import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
+import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 import de.lwp2070809.speculonic.ui.composition.buildRequest
 
@@ -73,6 +76,7 @@ fun SearchScreen(
     isStreamingAllowed: Boolean,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onSongClick: (Song) -> Unit = {},
     onClose: () -> Unit
 ) {
     val mediaItemConverter = LocalMediaItemConverter.current
@@ -179,13 +183,30 @@ fun SearchScreen(
                     }
                 }
                 else -> {
-                    val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val imePadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-                    val bottomInset = maxOf(navigationBarsPadding + 80.dp, imePadding + 16.dp)
+                    val density = LocalDensity.current
+                    val navigationBarsInsets = WindowInsets.navigationBars
+                    val imeInsets = WindowInsets.ime
+                    val miniPlayerInset = LocalMiniPlayerBottomInset.current
+                    val listContentPadding = remember(density, navigationBarsInsets, imeInsets, miniPlayerInset) {
+                        object : PaddingValues {
+                            override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+                            override fun calculateTopPadding() = 0.dp
+                            override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+                            override fun calculateBottomPadding(): Dp {
+                                val navBottom = with(density) { navigationBarsInsets.getBottom(this).toDp() }
+                                val imeBottom = with(density) { imeInsets.getBottom(this).toDp() }
+                                return maxOf(
+                                    navBottom + 80.dp,
+                                    navBottom + 16.dp + miniPlayerInset,
+                                    imeBottom + 16.dp
+                                )
+                            }
+                        }
+                    }
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomInset)
+                        contentPadding = listContentPadding
                     ) {
                         if (localBannerRes != null && uiState.query.isNotBlank()) {
                             item(key = "local_search_notice", contentType = "search_notice") {
@@ -264,6 +285,7 @@ fun SearchScreen(
                                             isStreamingAllowed = isStreamingAllowed
                                         )
                                         playbackController.playSongFromList(playable, song.id, mediaItemConverter)
+                                        onSongClick(song)
                                     },
                                     onStarClick = { viewModel.toggleStarSong(song.id, it) },
                                     onDownloadClick = { downloadController.downloadSong(song) },

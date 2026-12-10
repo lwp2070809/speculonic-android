@@ -48,6 +48,7 @@ import androidx.compose.material3.NavigationItemColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -264,7 +265,12 @@ private fun MainContent(
                             icon = item.icon,
                             label = { Text(androidx.compose.ui.res.stringResource(item.title)) },
                             selected = isSelected,
-                            onClick = { navigator.navigate(item.route) },
+                            onClick = {
+                                if (showSearch) {
+                                    showSearch = false
+                                }
+                                navigator.navigate(item.route)
+                            },
                             navigationSuiteType = layoutType,
                             colors = navItemColors
                         )
@@ -275,6 +281,17 @@ private fun MainContent(
                 }
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    val miniPlayerContent: @Composable (Boolean, Modifier) -> Unit = { floating, playerModifier ->
+                        MiniPlayer(
+                            onPlayPause = { playbackController.togglePlayPause() },
+                            onSkipPrevious = { playbackController.skipToPrevious() },
+                            onSkipNext = { playbackController.skipToNext() },
+                            onClick = { showNowPlaying = true },
+                            isFloating = floating,
+                            modifier = playerModifier
+                        )
+                    }
+
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -314,31 +331,9 @@ private fun MainContent(
                                 modifier = navModifier
                             )
                         }
-                        val miniPlayerContent: @Composable (Boolean, Modifier) -> Unit = { floating, playerModifier ->
-                            MiniPlayer(
-                                onPlayPause = { playbackController.togglePlayPause() },
-                                onSkipPrevious = { playbackController.skipToPrevious() },
-                                onSkipNext = { playbackController.skipToNext() },
-                                onClick = { showNowPlaying = true },
-                                isFloating = floating,
-                                modifier = playerModifier
-                            )
-                        }
                         if (isExpanded) {
                             Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
                                 navContent(Modifier.fillMaxSize())
-                                AnimatedVisibility(
-                                    visible = !showSearch,
-                                    enter = fadeIn() + slideInVertically { it },
-                                    exit = fadeOut() + slideOutVertically { it },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(horizontal = 24.dp)
-                                        .padding(bottom = 16.dp)
-                                        .navigationBarsPadding()
-                                ) {
-                                    miniPlayerContent(true, Modifier)
-                                }
                             }
                         } else {
                             Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
@@ -380,6 +375,13 @@ private fun MainContent(
                                             showSearch = false
                                         }
                                     },
+                                    onSongClick = { song ->
+                                        if (isDualPane) {
+                                            song.albumId?.takeIf { it.isNotBlank() }?.let { albumId ->
+                                                navigator.navigate(AppRoute.AlbumDetail(albumId))
+                                            }
+                                        }
+                                    },
                                     onClose = { showSearch = false }
                                 )
                             }
@@ -390,6 +392,17 @@ private fun MainContent(
                                 )
                             }
                         }
+                    }
+
+                    if (isExpanded) {
+                        miniPlayerContent(
+                            true,
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 24.dp)
+                                .padding(bottom = 16.dp)
+                                .navigationBarsPadding()
+                        )
                     }
                 }
             }
@@ -470,7 +483,11 @@ private fun SearchOverlay(
         closedFraction.animateTo(if (visible) 0f else 1f, tween(220))
     }
 
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val keyboardVisible by remember(imeInsets, density) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
     PredictiveBackHandler(enabled = visible && !keyboardVisible) { events ->
         try {
             closedFraction.stop()

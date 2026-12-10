@@ -3,6 +3,8 @@ package de.lwp2070809.speculonic.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -289,20 +291,48 @@ fun AppNavDisplay(
         }
     }
 
-    CompositionLocalProvider(LocalIsDualPane provides (directive.maxHorizontalPartitions > 1)) {
+    val isDualPane = directive.maxHorizontalPartitions > 1
+    CompositionLocalProvider(LocalIsDualPane provides isDualPane) {
         NavDisplay(
             entries = navigationState.toDecoratedEntries(entryProvider = safeEntryProvider),
             onBack = { navigator.goBack() },
             sceneStrategies = listOf(listDetailStrategy),
             modifier = modifier.fillMaxSize(),
-            transitionSpec = { slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.Start) },
-            popTransitionSpec = { slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.End) },
-            predictivePopTransitionSpec = { slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.End) }
+            transitionSpec = {
+                if (isDualPane) {
+                    dualPaneEnterTransition()
+                } else {
+                    slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.Start)
+                }
+            },
+            popTransitionSpec = {
+                if (isDualPane) {
+                    dualPaneExitTransition()
+                } else {
+                    slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.End)
+                }
+            },
+            predictivePopTransitionSpec = {
+                if (isDualPane) {
+                    dualPaneExitTransition()
+                } else {
+                    slideFadeTransition(AnimatedContentTransitionScope.SlideDirection.End)
+                }
+            }
         )
     }
 }
 
 private const val NAV_TRANSITION_DURATION_MS = 300
+private const val DUAL_PANE_TRANSITION_DURATION_MS = 150
+
+private fun AnimatedContentTransitionScope<*>.dualPaneEnterTransition(): ContentTransform =
+    fadeIn(animationSpec = tween(DUAL_PANE_TRANSITION_DURATION_MS)) togetherWith
+        ExitTransition.KeepUntilTransitionsFinished
+
+private fun dualPaneExitTransition(): ContentTransform =
+    EnterTransition.None togetherWith
+        fadeOut(animationSpec = tween(DUAL_PANE_TRANSITION_DURATION_MS))
 
 private fun AnimatedContentTransitionScope<*>.slideFadeTransition(
     direction: AnimatedContentTransitionScope.SlideDirection
@@ -396,6 +426,7 @@ internal class ClickBlockerNavEntryDecorator<T : Any> : NavEntryDecorator<T>(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .then(blockerModifier)
         ) {
             entry.Content()
