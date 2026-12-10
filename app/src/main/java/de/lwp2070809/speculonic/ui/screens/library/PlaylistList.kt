@@ -138,7 +138,7 @@ fun PlaylistList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item {
+        item(key = "create_playlist_action", contentType = "create_action") {
             val alpha = if (isEffectivelyOnline) 1f else 0.38f
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -167,7 +167,11 @@ fun PlaylistList(
             }
         }
 
-        items(playlists, key = { it.id }) { playlist ->
+        items(
+            items = playlists,
+            key = { it.id },
+            contentType = { "playlist_card" }
+        ) { playlist ->
             var showMenu by rememberSaveable { mutableStateOf(false) }
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -186,7 +190,7 @@ fun PlaylistList(
                         )
                     },
                     leadingContent = {
-                        val model = remember(playlist.coverArt) {
+                        val model = remember(coverRequester, playlist.coverArt) {
                             coverRequester.buildRequest(playlist.coverArt, preferLocal = true, size = 200)
                         }
                         AsyncImage(

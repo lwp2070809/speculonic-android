@@ -49,11 +49,7 @@ fun DetailScreenScaffold(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             when {
                 isLoading && !hasContent -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 customState != null -> customState()

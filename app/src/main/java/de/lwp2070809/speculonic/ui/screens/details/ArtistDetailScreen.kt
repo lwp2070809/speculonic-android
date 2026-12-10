@@ -22,6 +22,7 @@ import de.lwp2070809.speculonic.ui.components.BindTopBar
 import de.lwp2070809.speculonic.ui.components.MediaCoverCard
 import de.lwp2070809.speculonic.ui.components.MediaDetailHeader
 import de.lwp2070809.speculonic.ui.components.TopBarState
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 
 @Composable
@@ -33,6 +34,7 @@ fun ArtistDetailScreen(
     onBackClick: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val coverRequester = LocalCoverArtRequester.current
 
     BindTopBar(
         topBarState = topBarState,
@@ -82,7 +84,8 @@ fun ArtistDetailScreen(
                     subtitle = album.year?.toString(),
                     coverArtId = album.coverArt,
                     onClick = { onAlbumClick(album.id) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    coverRequester = coverRequester
                 )
             }
         }

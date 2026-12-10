@@ -149,7 +149,8 @@ fun <T> WheelPicker(
         ) {
             items(
                 count = totalCount,
-                key = { it }
+                key = { it },
+                contentType = { "wheel_item" }
             ) { index ->
                 val actualIndex = if (isInfinite) {
                     val mod = index % items.size

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import de.lwp2070809.speculonic.ui.composition.CoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.buildRequest
 
@@ -37,9 +38,9 @@ fun MediaCoverCard(
     clipCard: Boolean = false,
     titleStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     titleFontWeight: FontWeight = FontWeight.Bold,
-    subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall
+    subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall,
+    coverRequester: CoverArtRequester = LocalCoverArtRequester.current
 ) {
-    val coverRequester = LocalCoverArtRequester.current
     val model = remember(coverRequester, coverArtId, coverSizePx, crossfade) {
         coverRequester.buildRequest(coverArtId, preferLocal = true, size = coverSizePx, crossfade = crossfade)
     }

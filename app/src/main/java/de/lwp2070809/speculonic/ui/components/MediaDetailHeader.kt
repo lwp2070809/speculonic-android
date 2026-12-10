@@ -44,7 +44,7 @@ fun MediaDetailHeader(
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val model = remember(coverArtId) {
+        val model = remember(coverRequester, context, coverArtId) {
             coverRequester.buildCoverArtRequest(coverArtId, context, preferLocal = true)
         }
 

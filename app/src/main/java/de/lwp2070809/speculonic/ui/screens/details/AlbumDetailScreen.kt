@@ -18,13 +18,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -43,6 +44,7 @@ import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.components.filterPlayableSongs
 import de.lwp2070809.speculonic.ui.components.playSongFromList
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
@@ -61,9 +63,11 @@ fun AlbumDetailScreen(
     val downloadController = LocalDownloadController.current
     val playbackController = LocalPlaybackController.current
     val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
-    val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
+    val currentSongIdState = remember { computedStateOf { playbackStateState.value.currentSongId } }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val songStrings = rememberSongListItemStrings()
+    val coverRequester = LocalCoverArtRequester.current
+    val context = LocalContext.current
     val resources = LocalResources.current
     val transcodeIncompatible = uiState.transcodeIncompatible
 
@@ -168,12 +172,14 @@ fun AlbumDetailScreen(
                 ) { index, song ->
                     SongListItem(
                         song = song,
-                        isCurrent = song.id == currentSongId,
+                        isCurrentProvider = { song.id == currentSongIdState.value },
                         isEffectivelyOnline = isEffectivelyOnline,
                         isStreamingAllowed = isStreamingAllowed,
                         transcodeIncompatible = transcodeIncompatible,
                         trackNumberDisplay = (song.track ?: (index + 1)).toString(),
                         strings = songStrings,
+                        coverRequester = coverRequester,
+                        context = context,
                         onClick = {
                             playbackController.playSongFromList(playableSongs, song.id, mediaItemConverter, uiState.album?.name)
                         },

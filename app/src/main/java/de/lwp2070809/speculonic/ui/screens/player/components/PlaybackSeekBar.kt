@@ -12,11 +12,13 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -104,11 +106,19 @@ private fun PlaybackProgressSlider(
         0f
     }
 
-    val sliderState = remember { SliderState() }
-    sliderState.value = currentSliderValue
+    val sliderState = remember { SliderState(value = currentSliderValue) }
+    LaunchedEffect(currentSliderValue, isDragging) {
+        if (!isDragging && sliderState.value != currentSliderValue) {
+            sliderState.value = currentSliderValue
+        }
+    }
+
     Slider(
         state = sliderState,
-        onValueChange = onValueChange,
+        onValueChange = {
+            sliderState.value = it
+            onValueChange(it)
+        },
         onValueChangeFinished = onValueChangeFinished,
         colors = SliderDefaults.colors(
             thumbColor = MaterialTheme.colorScheme.primary,
@@ -126,13 +136,16 @@ private fun PlaybackPositionText(
     dragValue: Float
 ) {
     val currentPositionState = currentPositionFlow.collectAsStateWithLifecycle()
-    val displaySeconds by remember(currentPositionFlow, isDragging, dragValue, durationMs) {
-        derivedStateOf {
+    val currentIsDragging by rememberUpdatedState(isDragging)
+    val currentDragValue by rememberUpdatedState(dragValue)
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val displaySeconds by remember(currentPositionState) {
+        computedStateOf {
             calculateDisplayPositionSeconds(
                 currentPositionMs = currentPositionState.value,
-                durationMs = durationMs,
-                isDragging = isDragging,
-                dragValue = dragValue
+                durationMs = currentDurationMs,
+                isDragging = currentIsDragging,
+                dragValue = currentDragValue
             )
         }
     }

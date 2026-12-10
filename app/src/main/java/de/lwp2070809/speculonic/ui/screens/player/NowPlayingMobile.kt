@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -85,13 +86,14 @@ fun NowPlayingMobile(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 封面与歌词切换双向过渡区
-                val lyricsProgress by animateFloatAsState(
+                // 封面与歌词切换双向过渡区：保持 State 对象并在 graphicsLayer 内读取，避免动画期间逐帧重组
+                val lyricsProgressState = animateFloatAsState(
                     targetValue = if (showLyrics) 1f else 0f,
                     animationSpec = tween(durationMillis = 250),
                     label = "LyricsTransition"
                 )
-                val artworkAlpha = 1f - lyricsProgress
+                val showArtwork by remember { computedStateOf { lyricsProgressState.value < 1f } }
+                val showLyricsLayer by remember { computedStateOf { lyricsProgressState.value > 0f } }
 
                 Box(
                     modifier = Modifier
@@ -100,13 +102,14 @@ fun NowPlayingMobile(
                         .then(if (!showLyrics) dragModifier else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (artworkAlpha > 0f) {
-                        val artworkScale = 0.92f + 0.08f * artworkAlpha
+                    if (showArtwork) {
                         SquareArtworkCard(
                             artworkId = playbackState.artworkId,
                             artworkUri = playbackState.artworkUri,
                             onClick = onToggleLyrics,
                             modifier = Modifier.graphicsLayer {
+                                val artworkAlpha = 1f - lyricsProgressState.value
+                                val artworkScale = 0.92f + 0.08f * artworkAlpha
                                 alpha = artworkAlpha
                                 scaleX = artworkScale
                                 scaleY = artworkScale
@@ -114,18 +117,19 @@ fun NowPlayingMobile(
                         )
                     }
 
-                    if (lyricsProgress > 0f) {
-                        val lyricsScale = 0.92f + 0.08f * lyricsProgress
+                    if (showLyricsLayer) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                                 .graphicsLayer {
-                                    alpha = lyricsProgress
+                                    val progress = lyricsProgressState.value
+                                    val lyricsScale = 0.92f + 0.08f * progress
+                                    alpha = progress
                                     scaleX = lyricsScale
                                     scaleY = lyricsScale
                                 }
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                         ) {
                             LyricsView(
                                 lyricsLines = uiState.lyricsLines,

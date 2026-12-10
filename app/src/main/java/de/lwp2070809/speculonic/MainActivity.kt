@@ -27,7 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,7 +131,7 @@ class MainActivity : AppCompatActivity() {
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
-        val hasCurrentSong by remember { derivedStateOf { playbackState.currentSongId.isNotEmpty() } }
+        val hasCurrentSong by remember { computedStateOf { playbackState.currentSongId.isNotEmpty() } }
 
         val darkTheme = when (themeMode) {
             ThemeMode.LIGHT -> false

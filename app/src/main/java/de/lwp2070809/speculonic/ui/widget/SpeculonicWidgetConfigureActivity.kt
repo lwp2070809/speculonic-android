@@ -44,8 +44,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,11 +106,15 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun WidgetConfigureScreen() {
-        var alpha by remember { mutableFloatStateOf(WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA) }
+        var alpha by rememberSaveable { mutableFloatStateOf(WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA) }
+        var hasLoadedInitialAlpha by rememberSaveable { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
 
         LaunchedEffect(appWidgetId) {
-            alpha = loadInitialWidgetAlpha()
+            if (!hasLoadedInitialAlpha) {
+                alpha = loadInitialWidgetAlpha()
+                hasLoadedInitialAlpha = true
+            }
         }
 
         Scaffold(
@@ -206,7 +212,7 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
 
                                 val sliderState = remember {
                                     SliderState(
-                                        value = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA,
+                                        value = alpha,
                                         trackRange = 0.10f..1.0f
                                     )
                                 }

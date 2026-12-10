@@ -60,7 +60,11 @@ fun AddToPlaylistDialog(
                     )
                 } else {
                     LazyColumn {
-                        items(playlists, key = { it.id }) { playlist ->
+                        items(
+                            items = playlists,
+                            key = { it.id },
+                            contentType = { "playlist_item" }
+                        ) { playlist ->
                             val isProcessing = processingPlaylistId == playlist.id
                             ListItem(
                                 supportingContent = { 

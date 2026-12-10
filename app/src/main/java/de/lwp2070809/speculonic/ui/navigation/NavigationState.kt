@@ -9,8 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
@@ -154,10 +152,17 @@ class NavigationState(
         return inactiveKeys + activeKeys
     }
 
+    private fun getTopLevelRoutesInUse(): List<NavKey> =
+        if (topLevelRoute == startRoute) {
+            listOf(startRoute)
+        } else {
+            listOf(startRoute, topLevelRoute)
+        }
+
     @Composable
     fun toDecoratedEntries(
         entryProvider: (NavKey) -> NavEntry<NavKey>
-    ): SnapshotStateList<NavEntry<NavKey>> {
+    ): List<NavEntry<NavKey>> {
         val decoratedEntries = topLevelRoutes.associateWith { topKey ->
             key(topKey) {
                 val stack = backStacks[topKey] ?: listOf(topKey)
@@ -173,7 +178,7 @@ class NavigationState(
                 )
             }
         }
-        return (decoratedEntries[topLevelRoute] ?: emptyList()).toMutableStateList()
+        return getTopLevelRoutesInUse().flatMap { decoratedEntries[it] ?: emptyList() }
     }
 
     companion object {

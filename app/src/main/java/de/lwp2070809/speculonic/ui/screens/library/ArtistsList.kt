@@ -28,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,11 @@ import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.composition.buildRequest
 
+private val CollapsedGroupsSaver = Saver<Set<String>, List<String>>(
+    save = { it.toList() },
+    restore = { it.toSet() }
+)
+
 @Composable
 fun ArtistsList(
     artists: List<Artist>, 
@@ -56,7 +63,9 @@ fun ArtistsList(
     
     val bucketResolver = remember { ArtistIndexHelper.createAndroidBucketResolver() }
 
-    var collapsedGroups by remember { mutableStateOf(emptySet<String>()) }
+    var collapsedGroups by rememberSaveable(stateSaver = CollapsedGroupsSaver) {
+        mutableStateOf(emptySet())
+    }
 
     val groupedArtists = remember(artists) {
         ArtistIndexHelper.groupAndSort(artists, bucketResolver)
@@ -168,7 +177,7 @@ fun ArtistsList(
                                     ) 
                                 },
                                 leadingContent = {
-                                    val model = remember(artist.coverArt) {
+                                    val model = remember(coverRequester, artist.coverArt) {
                                         coverRequester.buildRequest(artist.coverArt, preferLocal = true, size = 200)
                                     }
                                     AsyncImage(

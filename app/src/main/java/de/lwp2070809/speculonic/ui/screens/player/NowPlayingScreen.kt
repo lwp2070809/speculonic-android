@@ -2,7 +2,6 @@ package de.lwp2070809.speculonic.ui.screens.player
 
 import android.widget.Toast
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,49 +69,46 @@ fun NowPlayingScreen(
         }
     }
 
-    Box(
+    NowPlayingScaffold(
+        artworkId = playbackState.artworkId,
+        artworkUri = playbackState.artworkUri,
+        playerBackgroundMode = uiState.playerBackgroundMode,
+        isVisible = isVisible,
+        onCollapse = onCollapse,
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTapGestures { }
             }
-    ) {
-        NowPlayingScaffold(
-            artworkId = playbackState.artworkId,
-            artworkUri = playbackState.artworkUri,
-            playerBackgroundMode = uiState.playerBackgroundMode,
-            isVisible = isVisible,
-            onCollapse = onCollapse
-        ) { dragModifier ->
-            if (isExpanded) {
-                NowPlayingExpanded(
-                    playbackState = playbackState,
-                    uiState = uiState,
-                    playbackController = playbackController,
-                    viewModel = viewModel,
-                    isEffectivelyOnline = isEffectivelyOnline,
-                    onCollapse = onCollapse,
-                    onShowQueue = { showQueue = true },
-                    onShowSleepTimer = { showSleepTimerSheet = true },
-                    onShowSongInfo = { showSongInfo = true },
-                    dragModifier = dragModifier
-                )
-            } else {
-                NowPlayingMobile(
-                    playbackState = playbackState,
-                    uiState = uiState,
-                    playbackController = playbackController,
-                    viewModel = viewModel,
-                    showLyrics = showLyricsMobile,
-                    onToggleLyrics = { showLyricsMobile = !showLyricsMobile },
-                    isEffectivelyOnline = isEffectivelyOnline,
-                    onCollapse = onCollapse,
-                    onShowQueue = { showQueue = true },
-                    onShowSleepTimer = { showSleepTimerSheet = true },
-                    onShowSongInfo = { showSongInfo = true },
-                    dragModifier = dragModifier
-                )
-            }
+    ) { dragModifier ->
+        if (isExpanded) {
+            NowPlayingExpanded(
+                playbackState = playbackState,
+                uiState = uiState,
+                playbackController = playbackController,
+                viewModel = viewModel,
+                isEffectivelyOnline = isEffectivelyOnline,
+                onCollapse = onCollapse,
+                onShowQueue = { showQueue = true },
+                onShowSleepTimer = { showSleepTimerSheet = true },
+                onShowSongInfo = { showSongInfo = true },
+                dragModifier = dragModifier
+            )
+        } else {
+            NowPlayingMobile(
+                playbackState = playbackState,
+                uiState = uiState,
+                playbackController = playbackController,
+                viewModel = viewModel,
+                showLyrics = showLyricsMobile,
+                onToggleLyrics = { showLyricsMobile = !showLyricsMobile },
+                isEffectivelyOnline = isEffectivelyOnline,
+                onCollapse = onCollapse,
+                onShowQueue = { showQueue = true },
+                onShowSleepTimer = { showSleepTimerSheet = true },
+                onShowSongInfo = { showSongInfo = true },
+                dragModifier = dragModifier
+            )
         }
     }
 

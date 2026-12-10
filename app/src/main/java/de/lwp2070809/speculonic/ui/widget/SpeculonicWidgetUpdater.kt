@@ -147,6 +147,25 @@ object SpeculonicWidgetUpdater {
         }
     }
 
+    /**
+     * 在 Glance 自身持有的长生命周期会话（如 provideGlance）中直接同步状态并预热封面，
+     * 避免触发额外防抖延时或死循环重入 update()。
+     */
+    suspend fun syncWidgetStateInSession(context: Context, glanceId: GlanceId) = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        updateMutex.withLock {
+            try {
+                val payload = resolveWidgetTrackPayload(widgetEntryPoint(appContext))
+                preloadWidgetCoverArt(appContext, payload)
+                writePayloadToWidget(appContext, glanceId, payload)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogManager.w("SpeculonicWidgetUpdater: Failed to sync widget in session: ${e.message}")
+            }
+        }
+    }
+
     private suspend fun updateWidgetsInternal(context: Context) = withContext(Dispatchers.IO) {
         updateMutex.withLock {
             try {
@@ -154,8 +173,13 @@ object SpeculonicWidgetUpdater {
                 if (glanceIds.isEmpty()) return@withLock
 
                 val payload = resolveWidgetTrackPayload(widgetEntryPoint(context))
+                val hasCoverKey = payload.hasTrack && (payload.artworkUri.isNotEmpty() || payload.songId.isNotEmpty())
+                val hadCoverBefore = hasCoverKey &&
+                    WidgetCoverLoader.getCoverFromCache(payload.songId, payload.artworkUri) != null
                 preloadWidgetCoverArt(context, payload)
-                writePayloadToWidgets(context, glanceIds, payload)
+                val coverJustLoaded = hasCoverKey && !hadCoverBefore &&
+                    WidgetCoverLoader.getCoverFromCache(payload.songId, payload.artworkUri) != null
+                writePayloadToWidgets(context, glanceIds, payload, forceUpdate = coverJustLoaded)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -234,11 +258,35 @@ object SpeculonicWidgetUpdater {
     private suspend fun writePayloadToWidgets(
         context: Context,
         glanceIds: List<GlanceId>,
-        payload: WidgetTrackPayload
+        payload: WidgetTrackPayload,
+        forceUpdate: Boolean = false
     ) {
         val widget = SpeculonicMusicWidget()
         for (glanceId in glanceIds) {
-            updateAppWidgetState(context, glanceId) { prefs ->
+            if (writePayloadToWidget(context, glanceId, payload) || forceUpdate) {
+                widget.update(context, glanceId)
+            }
+        }
+    }
+
+    private suspend fun writePayloadToWidget(
+        context: Context,
+        glanceId: GlanceId,
+        payload: WidgetTrackPayload
+    ): Boolean {
+        var changed = false
+        updateAppWidgetState(context, glanceId) { prefs ->
+            val needsInitAlpha = !prefs.contains(WidgetStateKeys.KEY_BACKGROUND_ALPHA)
+            val alreadyMatches = !needsInitAlpha &&
+                prefs[WidgetStateKeys.KEY_SONG_ID] == payload.songId &&
+                prefs[WidgetStateKeys.KEY_TITLE] == payload.title &&
+                prefs[WidgetStateKeys.KEY_ARTIST] == payload.artist &&
+                prefs[WidgetStateKeys.KEY_ALBUM] == payload.album &&
+                prefs[WidgetStateKeys.KEY_ARTWORK_URI] == payload.artworkUri &&
+                prefs[WidgetStateKeys.KEY_IS_PLAYING] == payload.isPlaying &&
+                prefs[WidgetStateKeys.KEY_HAS_TRACK] == payload.hasTrack
+            if (!alreadyMatches) {
+                changed = true
                 prefs[WidgetStateKeys.KEY_SONG_ID] = payload.songId
                 prefs[WidgetStateKeys.KEY_TITLE] = payload.title
                 prefs[WidgetStateKeys.KEY_ARTIST] = payload.artist
@@ -246,11 +294,11 @@ object SpeculonicWidgetUpdater {
                 prefs[WidgetStateKeys.KEY_ARTWORK_URI] = payload.artworkUri
                 prefs[WidgetStateKeys.KEY_IS_PLAYING] = payload.isPlaying
                 prefs[WidgetStateKeys.KEY_HAS_TRACK] = payload.hasTrack
-                if (!prefs.contains(WidgetStateKeys.KEY_BACKGROUND_ALPHA)) {
+                if (needsInitAlpha) {
                     prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
                 }
             }
-            widget.update(context, glanceId)
         }
+        return changed
     }
 }

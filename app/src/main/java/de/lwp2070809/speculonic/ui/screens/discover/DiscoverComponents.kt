@@ -17,10 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.ui.components.MediaCoverCard
 import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 
@@ -81,8 +83,10 @@ fun FavoriteSongsRow(
 ) {
     val playbackController = LocalPlaybackController.current
     val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
-    val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
+    val currentSongIdState = remember { computedStateOf { playbackStateState.value.currentSongId } }
     val strings = rememberSongListItemStrings()
+    val coverRequester = LocalCoverArtRequester.current
+    val context = LocalContext.current
 
     val downloadController = LocalDownloadController.current
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -90,7 +94,7 @@ fun FavoriteSongsRow(
             key(song.id) {
                 SongListItem(
                     song = song,
-                    isCurrent = song.id == currentSongId,
+                    isCurrentProvider = { song.id == currentSongIdState.value },
                     isEffectivelyOnline = isEffectivelyOnline,
                     isStreamingAllowed = isStreamingAllowed,
                     transcodeIncompatible = transcodeIncompatible,
@@ -100,7 +104,9 @@ fun FavoriteSongsRow(
                     },
                     onDownloadClick = { downloadController.downloadSong(song) },
                     onRemoveDownloadClick = { downloadController.removeDownload(song.id) },
-                    strings = strings
+                    strings = strings,
+                    coverRequester = coverRequester,
+                    context = context
                 )
             }
         }
@@ -113,6 +119,7 @@ fun AlbumRow(
     onAlbumClick: (Album) -> Unit
 ) {
     val unknownArtistText = stringResource(R.string.unknown_artist)
+    val coverRequester = LocalCoverArtRequester.current
     HorizontalMediaRow(
         items = albums,
         key = { it.id },
@@ -127,7 +134,8 @@ fun AlbumRow(
             clipCard = true,
             titleStyle = MaterialTheme.typography.bodyLarge,
             titleFontWeight = FontWeight.Medium,
-            subtitleStyle = MaterialTheme.typography.bodyMedium
+            subtitleStyle = MaterialTheme.typography.bodyMedium,
+            coverRequester = coverRequester
         )
     }
 }
@@ -137,6 +145,7 @@ fun PlaylistRow(
     playlists: List<Playlist>,
     onPlaylistClick: (String) -> Unit
 ) {
+    val coverRequester = LocalCoverArtRequester.current
     HorizontalMediaRow(
         items = playlists,
         key = { it.id },
@@ -151,7 +160,8 @@ fun PlaylistRow(
             clipCard = true,
             titleStyle = MaterialTheme.typography.bodyLarge,
             titleFontWeight = FontWeight.Medium,
-            subtitleStyle = MaterialTheme.typography.bodyMedium
+            subtitleStyle = MaterialTheme.typography.bodyMedium,
+            coverRequester = coverRequester
         )
     }
 }

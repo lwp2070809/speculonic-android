@@ -11,9 +11,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.content.FileProvider
 import de.lwp2070809.speculonic.util.LogTag
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +66,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,33 +100,33 @@ import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsDropdown
 import de.lwp2070809.speculonic.util.LogLevel
 import de.lwp2070809.speculonic.util.LogManager
 
+private val LogLevelSaver = Saver<LogLevel?, String>(
+    save = { it?.name.orEmpty() },
+    restore = { name -> name.takeIf { it.isNotEmpty() }?.let { runCatching { LogLevel.valueOf(it) }.getOrNull() } }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarState) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showLogViewer by remember { mutableStateOf(false) }
+    var showLogViewer by rememberSaveable { mutableStateOf(false) }
     val isDualPane = LocalIsDualPane.current
     val title = stringResource(R.string.advanced)
 
     BindSettingsTopBar(topBarState = topBarState, title = title)
 
-    var logBackProgress by remember { mutableFloatStateOf(0f) }
+    val navEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val canShowInlineThirdPane = isDualPane && maxWidth >= 640.dp
         val isInlineLogOpen = canShowInlineThirdPane && showLogViewer
 
         // 仅在内嵌展示第三栏日志面板时拦截预测性返回，避免与降级弹窗返回键冲突
-        PredictiveBackHandler(enabled = isInlineLogOpen) { progressFlow ->
-            try {
-                progressFlow.collect { event ->
-                    logBackProgress = event.progress
-                }
-                showLogViewer = false
-            } finally {
-                logBackProgress = 0f
-            }
-        }
+        NavigationBackHandler(
+            state = navEventState,
+            isBackEnabled = isInlineLogOpen,
+            onBackCompleted = { showLogViewer = false }
+        )
 
         Row(modifier = Modifier.fillMaxSize()) {
             // 高级设置二级菜单（点击查看日志时调整宽度为 320.dp，为右侧第三栏腾出空间）
@@ -169,6 +173,8 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
                         .weight(1f)
                         .fillMaxHeight()
                         .graphicsLayer {
+                            val logBackProgress = (navEventState.transitionState as? NavigationEventTransitionState.InProgress)
+                                ?.latestEvent?.progress ?: 0f
                             val scale = 1f - (logBackProgress * 0.08f)
                             scaleX = scale
                             scaleY = scale
@@ -204,8 +210,8 @@ fun LogViewerPane(
     val logs by LogManager.logs.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var filterLevel by remember { mutableStateOf<LogLevel?>(null) }
-    var filterTag by remember { mutableStateOf<String?>(null) }
+    var filterLevel by rememberSaveable(stateSaver = LogLevelSaver) { mutableStateOf<LogLevel?>(null) }
+    var filterTag by rememberSaveable { mutableStateOf<String?>(null) }
     var levelMenuExpanded by remember { mutableStateOf(false) }
     var tagMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }

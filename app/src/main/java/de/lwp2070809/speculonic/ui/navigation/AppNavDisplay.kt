@@ -292,9 +292,11 @@ fun AppNavDisplay(
     }
 
     val isDualPane = directive.maxHorizontalPartitions > 1
+    val decoratedEntries = navigationState.toDecoratedEntries(entryProvider = safeEntryProvider)
+
     CompositionLocalProvider(LocalIsDualPane provides isDualPane) {
         NavDisplay(
-            entries = navigationState.toDecoratedEntries(entryProvider = safeEntryProvider),
+            entries = decoratedEntries,
             onBack = { navigator.goBack() },
             sceneStrategies = listOf(listDetailStrategy),
             modifier = modifier.fillMaxSize(),

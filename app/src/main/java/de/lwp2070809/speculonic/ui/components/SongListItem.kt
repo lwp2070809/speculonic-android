@@ -1,5 +1,6 @@
 package de.lwp2070809.speculonic.ui.components
 
+import android.content.Context
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import coil3.compose.AsyncImage
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.PlaylistAddResult
 import de.lwp2070809.speculonic.network.model.Song
+import de.lwp2070809.speculonic.ui.composition.CoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.buildRequest
 import de.lwp2070809.speculonic.util.FormatUtils
@@ -81,7 +84,7 @@ fun rememberSongListItemStrings(): SongListItemStrings {
 @Composable
 fun SongListItem(
     song: Song,
-    isCurrent: Boolean,
+    isCurrentProvider: () -> Boolean,
     isEffectivelyOnline: Boolean,
     isStreamingAllowed: Boolean,
     onClick: () -> Unit,
@@ -94,10 +97,13 @@ fun SongListItem(
     isRemoveFromPlaylistEnabled: Boolean = true,
     trailingContentOverride: @Composable (() -> Unit)? = null,
     trackNumberDisplay: String? = null,
-    strings: SongListItemStrings = rememberSongListItemStrings()
+    strings: SongListItemStrings = rememberSongListItemStrings(),
+    coverRequester: CoverArtRequester = LocalCoverArtRequester.current,
+    context: Context = LocalContext.current
 ) {
-    val coverRequester = LocalCoverArtRequester.current
-    val context = LocalContext.current
+    val isCurrent by remember(song.id, isCurrentProvider) {
+        computedStateOf { isCurrentProvider() }
+    }
 
     val isStarred = song.starred != null
     val isDownloaded = song.isFullyCached
@@ -166,7 +172,7 @@ fun SongListItem(
                     )
                 }
             } else {
-            val model = remember(song.coverArt) {
+            val model = remember(coverRequester, song.coverArt) {
                 coverRequester.buildRequest(song.coverArt, preferLocal = true, size = 200)
             }
             AsyncImage(

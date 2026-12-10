@@ -17,7 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +35,7 @@ import de.lwp2070809.speculonic.ui.components.filterPlayableSongs
 import de.lwp2070809.speculonic.ui.components.playSongFromList
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
 import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
@@ -61,13 +62,14 @@ fun FavoriteList(
     val downloadController = LocalDownloadController.current
     val playbackController = LocalPlaybackController.current
     val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
-    val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
+    val currentSongIdState = remember { computedStateOf { playbackStateState.value.currentSongId } }
     val failedMessage = stringResource(R.string.failed_to_fetch_remote)
     val favoriteQueueTitle = stringResource(R.string.favorite)
     val context = LocalContext.current
     val isDualPane = LocalIsDualPane.current
     val navigator = LocalNavigator.current
     val songStrings = rememberSongListItemStrings()
+    val coverRequester = LocalCoverArtRequester.current
     val playableSongs = remember(songs, transcodeIncompatible, isStreamingAllowed) {
         songs.filterPlayableSongs(transcodeIncompatible, isStreamingAllowed)
     }
@@ -142,7 +144,7 @@ fun FavoriteList(
             ) { _, song ->
                 SongListItem(
                     song = song,
-                    isCurrent = song.id == currentSongId,
+                    isCurrentProvider = { song.id == currentSongIdState.value },
                     isEffectivelyOnline = isEffectivelyOnline,
                     isStreamingAllowed = isStreamingAllowed,
                     transcodeIncompatible = transcodeIncompatible,
@@ -160,7 +162,9 @@ fun FavoriteList(
                     },
                     onDownloadClick = { downloadController.downloadSong(song) },
                     onRemoveDownloadClick = { downloadController.removeDownload(song.id) },
-                    strings = songStrings
+                    strings = songStrings,
+                    coverRequester = coverRequester,
+                    context = context
                 )
             }
         }

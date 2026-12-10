@@ -15,10 +15,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.filterPlayableSongs
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
@@ -54,12 +56,14 @@ fun AllSongsList(
     val downloadController = LocalDownloadController.current
     val playbackController = LocalPlaybackController.current
     val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
-    val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
+    val currentSongIdState = remember { computedStateOf { playbackStateState.value.currentSongId } }
     val scope = rememberCoroutineScope()
     val allSongsTitle = stringResource(R.string.all_songs)
     val isDualPane = LocalIsDualPane.current
     val navigator = LocalNavigator.current
     val songStrings = rememberSongListItemStrings()
+    val coverRequester = LocalCoverArtRequester.current
+    val context = LocalContext.current
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 340.dp),
@@ -77,10 +81,12 @@ fun AllSongsList(
             if (song != null) {
                 SongListItem(
                     song = song,
-                    isCurrent = song.id == currentSongId,
+                    isCurrentProvider = { song.id == currentSongIdState.value },
                     isEffectivelyOnline = isEffectivelyOnline,
                     isStreamingAllowed = isStreamingAllowed,
                     transcodeIncompatible = transcodeIncompatible,
+                    coverRequester = coverRequester,
+                    context = context,
                     onClick = {
                         if (isDualPane) navigator?.navigate(AppRoute.PlaybackQueue)
                         scope.launch {

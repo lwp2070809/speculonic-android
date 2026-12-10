@@ -22,10 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import de.lwp2070809.speculonic.ui.components.SongCollectionActionBar
 import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
@@ -65,24 +67,40 @@ fun PlaylistDetailScreen(
     val downloadController = LocalDownloadController.current
     val playbackController = LocalPlaybackController.current
     val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
-    val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
+    val currentSongIdState = remember { computedStateOf { playbackStateState.value.currentSongId } }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val displayedSongs = uiState.songs
     val context = LocalContext.current
+    val coverRequester = LocalCoverArtRequester.current
     val songStrings = rememberSongListItemStrings()
     val removeSuccessMsg = stringResource(R.string.remove_from_playlist_success)
     val removeConflictMsg = stringResource(R.string.remove_from_playlist_conflict)
     val removeErrorMsg = stringResource(R.string.remove_from_playlist_error)
     val playlistNotFoundMsg = stringResource(R.string.playlist_not_found)
-    var removal by remember { mutableStateOf<PlaylistRemovalSelection?>(null) }
+    var removalSongId by rememberSaveable { mutableStateOf<String?>(null) }
+    var removalIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    val removal = remember(removalSongId, removalIndex, displayedSongs) {
+        val idx = removalIndex
+        val targetId = removalSongId
+        if (idx != null && targetId != null && displayedSongs.getOrNull(idx)?.id == targetId) {
+            PlaylistRemovalSelection(displayedSongs, idx)
+        } else {
+            null
+        }
+    }
 
     removal?.let { selection ->
         PlaylistRemovalDialog(
             songTitle = selection.songs[selection.index].title,
             canConfirm = isEffectivelyOnline && !uiState.isModifying && !uiState.isDeleted,
-            onDismiss = { removal = null },
+            onDismiss = {
+                removalSongId = null
+                removalIndex = null
+            },
             onConfirm = {
-                removal = null
+                removalSongId = null
+                removalIndex = null
                 val song = selection.songs[selection.index]
                 viewModel.removeFromPlaylist(song.id, selection.index, selection.songs) { outcome ->
                     val msg = when (outcome) {
@@ -214,11 +232,13 @@ fun PlaylistDetailScreen(
             ) { index, song ->
                 SongListItem(
                     song = song,
-                    isCurrent = song.id == currentSongId,
+                    isCurrentProvider = { song.id == currentSongIdState.value },
                     isEffectivelyOnline = isEffectivelyOnline,
                     isStreamingAllowed = isStreamingAllowed,
                     transcodeIncompatible = transcodeIncompatible,
                     strings = songStrings,
+                    coverRequester = coverRequester,
+                    context = context,
                     onClick = {
                         val playIndex = playableIndices.binarySearch(index)
                         if (playIndex >= 0) {
@@ -229,7 +249,10 @@ fun PlaylistDetailScreen(
                     onStarClick = { viewModel.toggleStarSong(song.id, it) },
                     onDownloadClick = { downloadController.downloadSong(song) },
                     onRemoveDownloadClick = { downloadController.removeDownload(song.id) },
-                    onRemoveFromPlaylistClick = { removal = PlaylistRemovalSelection(displayedSongs, index) },
+                    onRemoveFromPlaylistClick = {
+                        removalSongId = song.id
+                        removalIndex = index
+                    },
                     isRemoveFromPlaylistEnabled = isEffectivelyOnline && !uiState.isModifying
                 )
             }

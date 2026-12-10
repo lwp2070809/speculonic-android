@@ -24,10 +24,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,12 +55,12 @@ fun MiniPlayer(
     val coverRequester = LocalCoverArtRequester.current
     val playbackController = LocalPlaybackController.current
     
-    val playbackStateState = playbackController.playbackState.collectAsState()
-    val artworkId by remember { derivedStateOf { playbackStateState.value.artworkId } }
-    val artworkUri by remember { derivedStateOf { playbackStateState.value.artworkUri } }
-    val currentSongTitle by remember { derivedStateOf { playbackStateState.value.currentSongTitle } }
-    val currentArtist by remember { derivedStateOf { playbackStateState.value.currentArtist } }
-    val isPlaying by remember { derivedStateOf { playbackStateState.value.showPauseButton } }
+    val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
+    val artworkId by remember { computedStateOf { playbackStateState.value.artworkId } }
+    val artworkUri by remember { computedStateOf { playbackStateState.value.artworkUri } }
+    val currentSongTitle by remember { computedStateOf { playbackStateState.value.currentSongTitle } }
+    val currentArtist by remember { computedStateOf { playbackStateState.value.currentArtist } }
+    val isPlaying by remember { computedStateOf { playbackStateState.value.showPauseButton } }
 
     val shape = if (isFloating) RoundedCornerShape(16.dp) else RoundedCornerShape(0.dp)
     val tonalElevation = if (isFloating) 8.dp else 2.dp

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.Album
 import de.lwp2070809.speculonic.ui.components.MediaCoverCard
+import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,6 +30,7 @@ fun AlbumGrid(
     isLoading: Boolean = false,
     onRefresh: (() -> Unit)? = null
 ) {
+    val coverRequester = LocalCoverArtRequester.current
     val content = @Composable {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 140.dp),
@@ -60,7 +62,8 @@ fun AlbumGrid(
                     coverArtId = album.coverArt,
                     onClick = { onAlbumClick(album.id) },
                     modifier = Modifier.fillMaxWidth(),
-                    crossfade = false
+                    crossfade = false,
+                    coverRequester = coverRequester
                 )
             }
         }

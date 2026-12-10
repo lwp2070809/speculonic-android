@@ -1,21 +1,10 @@
 package de.lwp2070809.speculonic.ui
 
+import android.content.Context
 import de.lwp2070809.speculonic.R
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.layout.ime
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -35,6 +27,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationItemColors
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,27 +37,36 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.material3.NavigationItemColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
-import android.content.Context
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
+import kotlinx.coroutines.launch
 import de.lwp2070809.speculonic.ui.components.navigation.MainTopBar
 import de.lwp2070809.speculonic.data.DownloadTracker
 import de.lwp2070809.speculonic.ui.components.ConfirmDialog
@@ -219,7 +221,9 @@ private fun MainContent(
     val isDualPane = directive.maxHorizontalPartitions > 1
     val downloadPageVisible = currentRoute == AppRoute.DownloadManager &&
         !showNowPlaying && (!showSearch || isDualPane)
-    navigationState.isDualPane = isDualPane
+    SideEffect {
+        navigationState.isDualPane = isDualPane
+    }
 
     // 保持底层导航栏稳态计算，避免全屏浮层展开/折叠动画期间底层布局尺寸重算与导航栏闪烁抖动
     val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
@@ -243,7 +247,8 @@ private fun MainContent(
         )
     }
 
-    val miniPlayerBottomInset = if (isExpanded) 96.dp else 0.dp
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val miniPlayerBottomInset = if (isExpanded) 96.dp + navBarBottom else 0.dp
 
     CompositionLocalProvider(
         LocalNavigator provides navigator,
@@ -407,31 +412,17 @@ private fun MainContent(
                 }
             }
 
-            AnimatedVisibility(
+            NowPlayingOverlay(
                 visible = showNowPlaying,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-                modifier = Modifier.fillMaxSize()
+                onDismiss = { showNowPlaying = false }
             ) {
-                androidx.activity.compose.BackHandler(enabled = showNowPlaying) {
-                    showNowPlaying = false
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures { }
-                        }
-                ) {
-                    de.lwp2070809.speculonic.ui.screens.player.NowPlayingScreen(
-                        viewModel = nowPlayingViewModel,
-                        isExpanded = isExpanded,
-                        isEffectivelyOnline = isEffectivelyOnline,
-                        isVisible = showNowPlaying,
-                        onCollapse = { showNowPlaying = false }
-                    )
-                }
+                de.lwp2070809.speculonic.ui.screens.player.NowPlayingScreen(
+                    viewModel = nowPlayingViewModel,
+                    isExpanded = isExpanded,
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    isVisible = showNowPlaying,
+                    onCollapse = { showNowPlaying = false }
+                )
             }
 
             if (showSyncDetailDialog) {
@@ -469,6 +460,58 @@ private fun MainContent(
 }
 
 @Composable
+private fun NowPlayingOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val closedFraction = remember { Animatable(if (visible) 0f else 1f) }
+    val scope = rememberCoroutineScope()
+    val navEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    LaunchedEffect(visible) {
+        launch {
+            closedFraction.animateTo(if (visible) 0f else 1f, tween(250))
+        }
+        if (visible) {
+            snapshotFlow { navEventState.transitionState }
+                .collect { transitionState ->
+                    if (transitionState is NavigationEventTransitionState.InProgress) {
+                        closedFraction.snapTo(transitionState.latestEvent.progress)
+                    }
+                }
+        }
+    }
+
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = visible,
+        onBackCancelled = {
+            scope.launch { closedFraction.animateTo(0f, tween(180)) }
+        },
+        onBackCompleted = onDismiss
+    )
+
+    val isOverlayActive by remember(visible) {
+        computedStateOf { visible || closedFraction.value < 1f }
+    }
+    if (isOverlayActive) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = size.height * closedFraction.value
+                    alpha = 1f - closedFraction.value
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { }
+                }
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
 private fun SearchOverlay(
     visible: Boolean,
     isDualPane: Boolean,
@@ -476,33 +519,43 @@ private fun SearchOverlay(
     modifier: Modifier,
     content: @Composable () -> Unit
 ) {
-    // Both the back gesture and the enter/exit animation use the same distance from the open position.
-    val closedFraction = remember { Animatable(1f) }
+    val closedFraction = remember { Animatable(if (visible) 0f else 1f) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(visible) {
-        closedFraction.animateTo(if (visible) 0f else 1f, tween(220))
-    }
-
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     val keyboardVisible by remember(imeInsets, density) {
-        derivedStateOf { imeInsets.getBottom(density) > 0 }
+        computedStateOf { imeInsets.getBottom(density) > 0 }
     }
-    PredictiveBackHandler(enabled = visible && !keyboardVisible) { events ->
-        try {
-            closedFraction.stop()
-            val start = closedFraction.value
-            events.collect { event ->
-                closedFraction.snapTo(start + (1f - start) * event.progress)
-            }
-            onClose()
-        } catch (cancelled: CancellationException) {
-            scope.launch { closedFraction.animateTo(0f, tween(180)) }
-            throw cancelled
+    val currentKeyboardVisible by rememberUpdatedState(keyboardVisible)
+
+    val navEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    LaunchedEffect(visible) {
+        launch {
+            closedFraction.animateTo(if (visible) 0f else 1f, tween(220))
+        }
+        if (visible) {
+            snapshotFlow { navEventState.transitionState }
+                .collect { transitionState ->
+                    if (!currentKeyboardVisible && transitionState is NavigationEventTransitionState.InProgress) {
+                        closedFraction.snapTo(transitionState.latestEvent.progress)
+                    }
+                }
         }
     }
 
-    if (visible || closedFraction.value < 1f) {
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = visible && !keyboardVisible,
+        onBackCancelled = {
+            scope.launch { closedFraction.animateTo(0f, tween(180)) }
+        },
+        onBackCompleted = onClose
+    )
+
+    val isOverlayActive by remember(visible) {
+        computedStateOf { visible || closedFraction.value < 1f }
+    }
+    if (isOverlayActive) {
         Box(modifier.graphicsLayer {
             translationX = if (isDualPane) -size.width * closedFraction.value else 0f
             translationY = if (isDualPane) 0f else size.height * closedFraction.value

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fitInside
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -34,13 +35,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.WindowInsetsRulers
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -61,6 +63,7 @@ import de.lwp2070809.speculonic.ui.components.SongListItem
 import de.lwp2070809.speculonic.ui.components.filterPlayableSongs
 import de.lwp2070809.speculonic.ui.components.playSongFromList
 import de.lwp2070809.speculonic.ui.components.rememberSongListItemStrings
+import de.lwp2070809.speculonic.ui.composition.CoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalCoverArtRequester
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalMediaItemConverter
@@ -83,9 +86,10 @@ fun SearchScreen(
     val downloadController = LocalDownloadController.current
     val playbackController = LocalPlaybackController.current
     val playbackStateState = playbackController.playbackState.collectAsStateWithLifecycle()
-    val currentSongId by remember { derivedStateOf { playbackStateState.value.currentSongId } }
+    val currentSongIdState = remember { computedStateOf { playbackStateState.value.currentSongId } }
 
     val context = LocalContext.current
+    val coverRequester = LocalCoverArtRequester.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val resultIds = remember(uiState.results.song) { uiState.results.song.map { it.id }.distinct() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -155,31 +159,44 @@ fun SearchScreen(
 
             when {
                 showOfflineEmptyGuide -> {
-                    EmptyStateView(
-                        message = stringResource(R.string.search_offline_local_tip),
-                        icon = painterResource(R.drawable.ic_symbol_wifi_off)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .fitInside(WindowInsetsRulers.Ime.current),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyStateView(
+                            message = stringResource(R.string.search_offline_local_tip),
+                            icon = painterResource(R.drawable.ic_symbol_wifi_off)
+                        )
+                    }
                 }
                 showNoMatchEmpty -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .fitInside(WindowInsetsRulers.Ime.current),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (localBannerRes != null) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (localBannerRes != null) {
+                                Text(
+                                    text = stringResource(localBannerRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
                             Text(
-                                text = stringResource(localBannerRes),
-                                style = MaterialTheme.typography.bodySmall,
+                                text = stringResource(R.string.search_no_results),
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 24.dp)
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
                         }
-                        Text(
-                            text = stringResource(R.string.search_no_results),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        )
                     }
                 }
                 else -> {
@@ -197,7 +214,7 @@ fun SearchScreen(
                                 val imeBottom = with(density) { imeInsets.getBottom(this).toDp() }
                                 return maxOf(
                                     navBottom + 80.dp,
-                                    navBottom + 16.dp + miniPlayerInset,
+                                    16.dp + miniPlayerInset,
                                     imeBottom + 16.dp
                                 )
                             }
@@ -240,6 +257,7 @@ fun SearchScreen(
                                     title = artist.name,
                                     coverArt = artist.coverArt,
                                     cornerRadius = 20.dp,
+                                    coverRequester = coverRequester,
                                     onClick = { onArtistClick(artist.id) }
                                 )
                             }
@@ -259,6 +277,7 @@ fun SearchScreen(
                                     subtitle = album.artist.orEmpty(),
                                     coverArt = album.coverArt,
                                     cornerRadius = 4.dp,
+                                    coverRequester = coverRequester,
                                     onClick = { onAlbumClick(album.id) }
                                 )
                             }
@@ -275,7 +294,7 @@ fun SearchScreen(
                             ) { song ->
                                 SongListItem(
                                     song = song,
-                                    isCurrent = song.id == currentSongId,
+                                    isCurrentProvider = { song.id == currentSongIdState.value },
                                     isEffectivelyOnline = isEffectivelyOnline,
                                     isStreamingAllowed = isStreamingAllowed,
                                     transcodeIncompatible = transcodeIncompatible,
@@ -290,7 +309,9 @@ fun SearchScreen(
                                     onStarClick = { viewModel.toggleStarSong(song.id, it) },
                                     onDownloadClick = { downloadController.downloadSong(song) },
                                     onRemoveDownloadClick = { downloadController.removeDownload(song.id) },
-                                    strings = songStrings
+                                    strings = songStrings,
+                                    coverRequester = coverRequester,
+                                    context = context
                                 )
                             }
                         }
@@ -321,9 +342,9 @@ private fun SearchResultRow(
     coverArt: String?,
     cornerRadius: Dp,
     onClick: () -> Unit,
-    subtitle: String? = null
+    subtitle: String? = null,
+    coverRequester: CoverArtRequester = LocalCoverArtRequester.current
 ) {
-    val coverRequester = LocalCoverArtRequester.current
     val model = remember(coverRequester, coverArt) { coverRequester.buildRequest(coverArt, preferLocal = true, size = 200) }
     ListItem(
         supportingContent = subtitle?.let { { Text(it) } },

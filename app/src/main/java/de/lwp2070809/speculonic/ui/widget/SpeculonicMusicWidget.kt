@@ -33,8 +33,6 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.currentState
@@ -73,30 +71,28 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(RESPONSIVE_BUCKETS)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initialPrefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
-        // 若进程曾被强杀导致持久化的播放标志位残留为 true，在首次渲染前自愈修正为暂停态
-        if ((initialPrefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false) && !PlaybackService.isServiceActive) {
-            updateAppWidgetState(context, id) { it[WidgetStateKeys.KEY_IS_PLAYING] = false }
-        }
-        val initialArtworkUri = initialPrefs[WidgetStateKeys.KEY_ARTWORK_URI] ?: ""
-        val initialSongId = initialPrefs[WidgetStateKeys.KEY_SONG_ID] ?: ""
+        SpeculonicWidgetUpdater.syncWidgetStateInSession(context, id)
 
-        if (initialSongId.isNotEmpty() || initialArtworkUri.isNotEmpty()) {
-            WidgetCoverLoader.loadCover(
-                context = context,
-                uriString = initialArtworkUri,
-                songId = initialSongId,
-                targetDp = WidgetStateKeys.COVER_PRELOAD_DP
-            )
-        }
-
-        // 在 provideContent 之外单次解析动态色值，避免响应式多尺寸组合重复构造 ColorScheme
+        // 在 provideContent 之外单次解析动态色值与维护活跃会话期位图缓存，避免响应式 8 尺寸桶重复查询与构造
         val daySurfaceHighest = dynamicLightColorScheme(context).surfaceContainerHighest
         val nightSurfaceHighest = dynamicDarkColorScheme(context).surfaceContainerHighest
+        var cachedCoverKey: String? = null
+        var cachedCoverBitmap: Bitmap? = null
 
         provideContent {
+            val currentPrefs = currentState<Preferences>()
+            val currentSongId = currentPrefs[WidgetStateKeys.KEY_SONG_ID] ?: ""
+            val currentArtworkUri = currentPrefs[WidgetStateKeys.KEY_ARTWORK_URI] ?: ""
+            val coverKey = WidgetCoverLoader.buildCacheKey(currentSongId, currentArtworkUri)
+            if (coverKey != cachedCoverKey || (cachedCoverBitmap == null && coverKey.isNotEmpty())) {
+                cachedCoverKey = coverKey
+                cachedCoverBitmap = WidgetCoverLoader.getCoverFromCache(currentSongId, currentArtworkUri)
+            }
+
             WidgetGlanceBody(
                 context = context,
+                currentPrefs = currentPrefs,
+                currentCoverBitmap = cachedCoverBitmap,
                 daySurfaceHighest = daySurfaceHighest,
                 nightSurfaceHighest = nightSurfaceHighest
             )
@@ -106,23 +102,20 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     @Composable
     private fun WidgetGlanceBody(
         context: Context,
+        currentPrefs: Preferences,
+        currentCoverBitmap: Bitmap?,
         daySurfaceHighest: Color,
         nightSurfaceHighest: Color
     ) {
-        val currentPrefs = currentState<Preferences>()
         val isTrackAvailable = currentPrefs[WidgetStateKeys.KEY_HAS_TRACK] ?: false
         val title = currentPrefs[WidgetStateKeys.KEY_TITLE] ?: ""
         val artist = currentPrefs[WidgetStateKeys.KEY_ARTIST] ?: ""
         val album = currentPrefs[WidgetStateKeys.KEY_ALBUM] ?: ""
         val isPlaying = (currentPrefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false) && PlaybackService.isServiceActive
-        val currentSongId = currentPrefs[WidgetStateKeys.KEY_SONG_ID] ?: ""
-        val currentArtworkUri = currentPrefs[WidgetStateKeys.KEY_ARTWORK_URI] ?: ""
         val backgroundAlpha =
             currentPrefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
         val layoutSpec = resolveLayoutSpec(LocalSize.current)
 
-        // 纯内存 O(1) 瞬时查询，杜绝 Compose 组合期间的阻塞 IO 与外部状态变异
-        val currentCoverBitmap = WidgetCoverLoader.getCoverFromCache(currentSongId, currentArtworkUri)
         val containerColor = ColorProvider(
             day = daySurfaceHighest.copy(alpha = backgroundAlpha),
             night = nightSurfaceHighest.copy(alpha = backgroundAlpha)

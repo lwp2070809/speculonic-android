@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,8 +47,8 @@ fun SleepTimerOptionsView(
     onModeSelected: (SleepTimerMode, minutes: Int, songCount: Int) -> Unit,
     onCancelTimer: () -> Unit
 ) {
-    var showTimeDialog by remember { mutableStateOf(false) }
-    var showSongsDialog by remember { mutableStateOf(false) }
+    var showTimeDialog by rememberSaveable { mutableStateOf(false) }
+    var showSongsDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -206,8 +207,8 @@ private fun SleepTimerTimePickerDialog(
 ) {
     val hoursList = remember { (0..23).toList() }
     val minutesList = remember { (0..59).toList() }
-    var selectedHours by remember { mutableIntStateOf(initialHours.coerceIn(0, 23)) }
-    var selectedMinutes by remember { mutableIntStateOf(initialMinutes.coerceIn(0, 59)) }
+    var selectedHours by rememberSaveable { mutableIntStateOf(initialHours.coerceIn(0, 23)) }
+    var selectedMinutes by rememberSaveable { mutableIntStateOf(initialMinutes.coerceIn(0, 59)) }
 
     SleepTimerPickerDialog(
         title = stringResource(R.string.set_countdown),
@@ -254,7 +255,7 @@ private fun SleepTimerSongsPickerDialog(
 ) {
     val songsList = remember { (1..100).toList() }
     val safeInitialIndex = (initialSongCount - 1).coerceIn(0, songsList.lastIndex)
-    var selectedCount by remember { mutableIntStateOf(songsList[safeInitialIndex]) }
+    var selectedCount by rememberSaveable { mutableIntStateOf(songsList[safeInitialIndex]) }
 
     SleepTimerPickerDialog(
         title = stringResource(R.string.set_song_count),

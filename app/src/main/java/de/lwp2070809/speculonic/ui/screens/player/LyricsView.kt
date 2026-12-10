@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -187,11 +188,12 @@ fun LyricsView(
             ) {
                 itemsIndexed(
                     items = lyricsLines,
-                    key = { index, line -> "${index}_${line.timeMs}" }
+                    key = { index, line -> "${index}_${line.timeMs}" },
+                    contentType = { _, _ -> "lyric_line" }
                 ) { index, line ->
                     val isHighlighted = if (isSeekingMode) index == centerItemIndex else index == currentLineIndex
                     
-                    val color by animateColorAsState(
+                    val colorState = animateColorAsState(
                         targetValue = if (isHighlighted) {
                             MaterialTheme.colorScheme.primary
                         } else {
@@ -210,15 +212,15 @@ fun LyricsView(
                         label = "LyricAlpha"
                     )
 
-                    Text(
+                    BasicText(
                         text = line.content,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 22.sp,
                             lineHeight = (22 * 1.4f).sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         ),
-                        textAlign = TextAlign.Center,
-                        color = color,
+                        color = { colorState.value },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))

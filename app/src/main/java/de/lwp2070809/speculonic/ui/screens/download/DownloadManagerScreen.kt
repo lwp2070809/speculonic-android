@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -77,7 +78,7 @@ fun DownloadManagerScreen(
         }
     }
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val manualDownloads = remember(allDownloads) {
         sortDownloadTasks(allDownloads, isSilent = false)
@@ -162,7 +163,11 @@ fun DownloadManagerScreen(
                         bottom = 16.dp + LocalMiniPlayerBottomInset.current
                     )
                 ) {
-                    items(currentTasks, key = { it.task.request.id }) { info ->
+                    items(
+                        items = currentTasks,
+                        key = { it.task.request.id },
+                        contentType = { "download_task" }
+                    ) { info ->
                         DownloadTaskItem(
                             info = info,
                             onPauseClick = { downloadController.pauseDownload(info.task.request.id) },
