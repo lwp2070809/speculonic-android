@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,12 +44,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,13 +64,55 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.ui.theme.SpeculonicTheme
 import de.lwp2070809.speculonic.util.LogManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+internal class WidgetConfigureViewModel(
+    private val savedStateHandle: SavedStateHandle
+) : ViewModel() {
+
+    val alpha: StateFlow<Float> = savedStateHandle.getStateFlow(
+        KEY_ALPHA,
+        WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
+    )
+
+    private var hasLoadedInitialAlpha: Boolean
+        get() = savedStateHandle[KEY_LOADED] ?: false
+        set(value) {
+            savedStateHandle[KEY_LOADED] = value
+        }
+
+    fun updateAlpha(value: Float) {
+        hasLoadedInitialAlpha = true
+        savedStateHandle[KEY_ALPHA] = value
+    }
+
+    fun ensureInitialAlphaLoaded(loader: suspend () -> Float) {
+        if (hasLoadedInitialAlpha) return
+        viewModelScope.launch {
+            val loaded = loader()
+            if (!hasLoadedInitialAlpha) {
+                savedStateHandle[KEY_ALPHA] = loaded
+                hasLoadedInitialAlpha = true
+            }
+        }
+    }
+
+    private companion object {
+        const val KEY_ALPHA = "widget_configure_alpha"
+        const val KEY_LOADED = "widget_configure_loaded"
+    }
+}
 
 /**
  * 桌面微件配置与长按重配置 Activity，提供卡片透明度调节与实时预览
@@ -81,6 +120,7 @@ import kotlin.math.roundToInt
 class SpeculonicWidgetConfigureActivity : ComponentActivity() {
 
     private var appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val viewModel: WidgetConfigureViewModel by viewModels()
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +136,8 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
         val cancelResult = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         setResult(Activity.RESULT_CANCELED, cancelResult)
 
+        viewModel.ensureInitialAlphaLoaded { loadInitialWidgetAlpha() }
+
         setContent {
             SpeculonicTheme {
                 WidgetConfigureScreen()
@@ -106,16 +148,8 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun WidgetConfigureScreen() {
-        var alpha by rememberSaveable { mutableFloatStateOf(WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA) }
-        var hasLoadedInitialAlpha by rememberSaveable { mutableStateOf(false) }
+        val alpha by viewModel.alpha.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
-
-        LaunchedEffect(appWidgetId) {
-            if (!hasLoadedInitialAlpha) {
-                alpha = loadInitialWidgetAlpha()
-                hasLoadedInitialAlpha = true
-            }
-        }
 
         Scaffold(
             topBar = {
@@ -222,7 +256,7 @@ class SpeculonicWidgetConfigureActivity : ComponentActivity() {
                                 Slider(
                                     state = sliderState,
                                     onValueChange = {
-                                        alpha = it
+                                        viewModel.updateAlpha(it)
                                         sliderState.value = it
                                     },
                                     modifier = Modifier.fillMaxWidth()

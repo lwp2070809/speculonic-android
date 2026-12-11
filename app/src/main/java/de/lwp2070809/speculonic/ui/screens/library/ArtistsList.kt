@@ -49,7 +49,7 @@ import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
 import de.lwp2070809.speculonic.ui.composition.buildRequest
 
 private val CollapsedGroupsSaver = Saver<Set<String>, List<String>>(
-    save = { it.toList() },
+    save = { ArrayList(it) },
     restore = { it.toSet() }
 )
 

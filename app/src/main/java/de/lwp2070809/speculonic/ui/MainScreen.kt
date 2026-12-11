@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -322,7 +323,7 @@ private fun MainContent(
                             )
                         }
                     ) { innerPadding ->
-                        val navContent: @Composable (Modifier) -> Unit = { navModifier ->
+                        Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
                             AppNavDisplay(
                                 navigator = navigator,
                                 navigationState = navigationState,
@@ -333,16 +334,9 @@ private fun MainContent(
                                 serverSyncViewModel = serverSyncViewModel,
                                 directive = directive,
                                 downloadPageVisible = downloadPageVisible,
-                                modifier = navModifier
+                                modifier = Modifier.weight(1f).fillMaxWidth()
                             )
-                        }
-                        if (isExpanded) {
-                            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                                navContent(Modifier.fillMaxSize())
-                            }
-                        } else {
-                            Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                                navContent(Modifier.weight(1f))
+                            if (!isExpanded) {
                                 miniPlayerContent(false, Modifier.navigationBarsPadding())
                             }
                         }

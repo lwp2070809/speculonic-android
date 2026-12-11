@@ -47,6 +47,8 @@ fun NowPlayingScreen(
     var showLyricsMobile by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimerTimeDialog by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimerSongsDialog by rememberSaveable { mutableStateOf(false) }
 
     val queueSheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -140,7 +142,11 @@ fun NowPlayingScreen(
         val context = LocalContext.current
         val resources = LocalResources.current
         ModalBottomSheet(
-            onDismissRequest = { showSleepTimerSheet = false },
+            onDismissRequest = {
+                showSleepTimerTimeDialog = false
+                showSleepTimerSongsDialog = false
+                showSleepTimerSheet = false
+            },
             sheetState = sleepTimerSheetState
         ) {
             SleepTimerOptionsView(
@@ -150,6 +156,10 @@ fun NowPlayingScreen(
                 isTimerRunning = playbackState.isSleepTimerRunning,
                 remainingMillis = playbackState.sleepTimerRemainingMillis,
                 songsRemaining = playbackState.sleepTimerSongsRemaining,
+                showTimeDialog = showSleepTimerTimeDialog,
+                onShowTimeDialogChange = { showSleepTimerTimeDialog = it },
+                showSongsDialog = showSleepTimerSongsDialog,
+                onShowSongsDialogChange = { showSleepTimerSongsDialog = it },
                 onModeSelected = { mode, minutes, songCount ->
                     val message = when (mode) {
                         SleepTimerMode.TIME -> resources.getQuantityString(R.plurals.timer_stops_after_minutes, minutes, minutes)
@@ -164,10 +174,14 @@ fun NowPlayingScreen(
                     } else if (mode == SleepTimerMode.SONG_COUNT) {
                         viewModel.updateSleepTimerPreferences(songCount = songCount)
                     }
+                    showSleepTimerTimeDialog = false
+                    showSleepTimerSongsDialog = false
                     showSleepTimerSheet = false
                 },
                 onCancelTimer = {
                     playbackController.cancelSleepTimer()
+                    showSleepTimerTimeDialog = false
+                    showSleepTimerSongsDialog = false
                     showSleepTimerSheet = false
                 }
             )

@@ -44,11 +44,19 @@ fun SleepTimerOptionsView(
     isTimerRunning: Boolean = false,
     remainingMillis: Long = 0L,
     songsRemaining: Int = 0,
+    showTimeDialog: Boolean? = null,
+    onShowTimeDialogChange: ((Boolean) -> Unit)? = null,
+    showSongsDialog: Boolean? = null,
+    onShowSongsDialogChange: ((Boolean) -> Unit)? = null,
     onModeSelected: (SleepTimerMode, minutes: Int, songCount: Int) -> Unit,
     onCancelTimer: () -> Unit
 ) {
-    var showTimeDialog by rememberSaveable { mutableStateOf(false) }
-    var showSongsDialog by rememberSaveable { mutableStateOf(false) }
+    var localShowTimeDialog by rememberSaveable { mutableStateOf(false) }
+    var localShowSongsDialog by rememberSaveable { mutableStateOf(false) }
+    val isTimeDialogVisible = showTimeDialog ?: localShowTimeDialog
+    val setTimeDialogVisible: (Boolean) -> Unit = onShowTimeDialogChange ?: { localShowTimeDialog = it }
+    val isSongsDialogVisible = showSongsDialog ?: localShowSongsDialog
+    val setSongsDialogVisible: (Boolean) -> Unit = onShowSongsDialogChange ?: { localShowSongsDialog = it }
 
     Column(
         modifier = Modifier
@@ -72,7 +80,7 @@ fun SleepTimerOptionsView(
         SleepTimerOptionRow(
             label = timeLabel,
             selected = currentMode == SleepTimerMode.TIME,
-            onClick = { showTimeDialog = true }
+            onClick = { setTimeDialogVisible(true) }
         )
 
         // 剩余歌曲数选项行
@@ -84,7 +92,7 @@ fun SleepTimerOptionsView(
         SleepTimerOptionRow(
             label = songsLabel,
             selected = currentMode == SleepTimerMode.SONG_COUNT,
-            onClick = { showSongsDialog = true }
+            onClick = { setSongsDialogVisible(true) }
         )
 
         // 播放列表末尾选项行
@@ -107,8 +115,8 @@ fun SleepTimerOptionsView(
         }
     }
 
-    if (showTimeDialog) {
-        val initialMinutes = remember(showTimeDialog) {
+    if (isTimeDialogVisible) {
+        val initialMinutes = remember(isTimeDialogVisible) {
             if (isTimerRunning && currentMode == SleepTimerMode.TIME && remainingMillis > 0) {
                 ((remainingMillis + 59999L) / 60000L).toInt()
             } else {
@@ -121,16 +129,16 @@ fun SleepTimerOptionsView(
         SleepTimerTimePickerDialog(
             initialHours = initialHours,
             initialMinutes = initialMinutesOnly,
-            onDismiss = { showTimeDialog = false },
+            onDismiss = { setTimeDialogVisible(false) },
             onConfirm = { minutes ->
                 onModeSelected(SleepTimerMode.TIME, minutes, 0)
-                showTimeDialog = false
+                setTimeDialogVisible(false)
             }
         )
     }
 
-    if (showSongsDialog) {
-        val initialCount = remember(showSongsDialog) {
+    if (isSongsDialogVisible) {
+        val initialCount = remember(isSongsDialogVisible) {
             if (isTimerRunning && currentMode == SleepTimerMode.SONG_COUNT && songsRemaining > 0) {
                 songsRemaining.coerceIn(1, 100)
             } else {
@@ -140,10 +148,10 @@ fun SleepTimerOptionsView(
 
         SleepTimerSongsPickerDialog(
             initialSongCount = initialCount,
-            onDismiss = { showSongsDialog = false },
+            onDismiss = { setSongsDialogVisible(false) },
             onConfirm = { count ->
                 onModeSelected(SleepTimerMode.SONG_COUNT, 0, count)
-                showSongsDialog = false
+                setSongsDialogVisible(false)
             }
         )
     }
@@ -218,7 +226,7 @@ private fun SleepTimerTimePickerDialog(
     ) {
         WheelPicker(
             items = hoursList,
-            initialSelectedIndex = initialHours.coerceIn(0, 23),
+            initialSelectedIndex = selectedHours,
             isInfinite = true,
             formatLabel = { it.toString().padStart(2, '0') },
             modifier = Modifier.width(64.dp),
@@ -232,7 +240,7 @@ private fun SleepTimerTimePickerDialog(
         )
         WheelPicker(
             items = minutesList,
-            initialSelectedIndex = initialMinutes.coerceIn(0, 59),
+            initialSelectedIndex = selectedMinutes,
             isInfinite = true,
             formatLabel = { it.toString().padStart(2, '0') },
             modifier = Modifier.width(64.dp),
@@ -264,7 +272,7 @@ private fun SleepTimerSongsPickerDialog(
     ) {
         WheelPicker(
             items = songsList,
-            initialSelectedIndex = safeInitialIndex,
+            initialSelectedIndex = (selectedCount - 1).coerceIn(0, songsList.lastIndex),
             isInfinite = false,
             formatLabel = { it.toString() },
             modifier = Modifier.width(72.dp),

@@ -41,7 +41,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -110,6 +112,9 @@ private val LogLevelSaver = Saver<LogLevel?, String>(
 fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarState) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLogViewer by rememberSaveable { mutableStateOf(false) }
+    var filterLevel by rememberSaveable(stateSaver = LogLevelSaver) { mutableStateOf<LogLevel?>(null) }
+    var filterTag by rememberSaveable { mutableStateOf<String?>(null) }
+    val logListState = rememberLazyListState()
     val isDualPane = LocalIsDualPane.current
     val title = stringResource(R.string.advanced)
 
@@ -169,6 +174,11 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
                 LogViewerPane(
                     currentLogLevel = uiState.logLevel,
                     onClose = { showLogViewer = false },
+                    filterLevel = filterLevel,
+                    onFilterLevelChange = { filterLevel = it },
+                    filterTag = filterTag,
+                    onFilterTagChange = { filterTag = it },
+                    listState = logListState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -189,6 +199,11 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
             LogViewerDialog(
                 currentLogLevel = uiState.logLevel,
                 isExpandedDialog = isDualPane,
+                filterLevel = filterLevel,
+                onFilterLevelChange = { filterLevel = it },
+                filterTag = filterTag,
+                onFilterTagChange = { filterTag = it },
+                listState = logListState,
                 onDismiss = { showLogViewer = false }
             )
         }
@@ -205,13 +220,22 @@ fun LogViewerPane(
     modifier: Modifier = Modifier,
     // 仅在全屏 Dialog 模式下避让系统栏；大屏三栏内嵌与居中卡片弹窗不应重复叠加状态栏边距
     applySystemBarInsets: Boolean = false,
-    applyMiniPlayerBottomInset: Boolean = !applySystemBarInsets
+    applyMiniPlayerBottomInset: Boolean = !applySystemBarInsets,
+    filterLevel: LogLevel? = null,
+    onFilterLevelChange: ((LogLevel?) -> Unit)? = null,
+    filterTag: String? = null,
+    onFilterTagChange: ((String?) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val logs by LogManager.logs.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var filterLevel by rememberSaveable(stateSaver = LogLevelSaver) { mutableStateOf<LogLevel?>(null) }
-    var filterTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var localFilterLevel by rememberSaveable(stateSaver = LogLevelSaver) { mutableStateOf<LogLevel?>(null) }
+    var localFilterTag by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeFilterLevel = if (onFilterLevelChange != null) filterLevel else localFilterLevel
+    val setFilterLevel: (LogLevel?) -> Unit = onFilterLevelChange ?: { localFilterLevel = it }
+    val activeFilterTag = if (onFilterTagChange != null) filterTag else localFilterTag
+    val setFilterTag: (String?) -> Unit = onFilterTagChange ?: { localFilterTag = it }
     var levelMenuExpanded by remember { mutableStateOf(false) }
     var tagMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
@@ -259,10 +283,10 @@ fun LogViewerPane(
         }
     }
 
-    val filteredLogs = remember(logs, filterLevel, filterTag) {
+    val filteredLogs = remember(logs, activeFilterLevel, activeFilterTag) {
         logs.filter { entry ->
-            (filterLevel == null || entry.level.priority >= filterLevel!!.priority) &&
-            (filterTag == null || entry.tag == filterTag)
+            (activeFilterLevel == null || entry.level.priority >= activeFilterLevel.priority) &&
+                (activeFilterTag == null || entry.tag == activeFilterTag)
         }
     }
 
@@ -318,11 +342,11 @@ fun LogViewerPane(
                         LogFilterMenuButton(
                             iconRes = R.drawable.ic_symbol_filter_list,
                             contentDescription = stringResource(R.string.log_level),
-                            selected = filterLevel,
+                            selected = activeFilterLevel,
                             options = levelOptions,
                             expanded = levelMenuExpanded,
                             onExpandedChange = { levelMenuExpanded = it },
-                            onSelected = { filterLevel = it }
+                            onSelected = setFilterLevel
                         )
 
                         val tagOptions = listOf(
@@ -336,11 +360,11 @@ fun LogViewerPane(
                         LogFilterMenuButton(
                             iconRes = R.drawable.ic_symbol_dns,
                             contentDescription = stringResource(R.string.log_tag_all),
-                            selected = filterTag,
+                            selected = activeFilterTag,
                             options = tagOptions,
                             expanded = tagMenuExpanded,
                             onExpandedChange = { tagMenuExpanded = it },
-                            onSelected = { filterTag = it }
+                            onSelected = setFilterTag
                         )
 
                         // 更多操作下拉菜单（分享、复制、清空）
@@ -460,6 +484,7 @@ fun LogViewerPane(
                 }
                 HorizontalDivider()
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Transparent),
@@ -540,7 +565,12 @@ private fun <T> LogFilterMenuButton(
 fun LogViewerDialog(
     currentLogLevel: LogLevel,
     onDismiss: () -> Unit,
-    isExpandedDialog: Boolean = false
+    isExpandedDialog: Boolean = false,
+    filterLevel: LogLevel? = null,
+    onFilterLevelChange: ((LogLevel?) -> Unit)? = null,
+    filterTag: String? = null,
+    onFilterTagChange: ((String?) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState()
 ) {
     if (isExpandedDialog) {
         Dialog(
@@ -560,6 +590,11 @@ fun LogViewerDialog(
                     onClose = onDismiss,
                     applySystemBarInsets = false,
                     applyMiniPlayerBottomInset = false,
+                    filterLevel = filterLevel,
+                    onFilterLevelChange = onFilterLevelChange,
+                    filterTag = filterTag,
+                    onFilterTagChange = onFilterTagChange,
+                    listState = listState,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -599,6 +634,11 @@ fun LogViewerDialog(
             onClose = onDismiss,
             applySystemBarInsets = true,
             applyMiniPlayerBottomInset = false,
+            filterLevel = filterLevel,
+            onFilterLevelChange = onFilterLevelChange,
+            filterTag = filterTag,
+            onFilterTagChange = onFilterTagChange,
+            listState = listState,
             modifier = Modifier.fillMaxSize()
         )
     }
