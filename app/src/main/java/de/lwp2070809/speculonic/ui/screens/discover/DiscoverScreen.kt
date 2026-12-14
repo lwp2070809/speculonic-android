@@ -184,7 +184,11 @@ fun DiscoverScreen(
                             isStreamingAllowed = isStreamingAllowed,
                             transcodeIncompatible = transcodeIncompatible,
                             onSongClick = { song ->
-                                if (isDualPane) navigator?.navigate(AppRoute.PlaybackQueue)
+                                if (isDualPane) {
+                                    song.albumId?.takeIf { it.isNotBlank() }?.let { albumId ->
+                                        navigator?.navigate(AppRoute.AlbumDetail(albumId))
+                                    }
+                                }
                                 viewModel.playFavoriteSong(song, isStreamingAllowed = isStreamingAllowed)
                             },
                             onStarClick = viewModel::toggleStarSong

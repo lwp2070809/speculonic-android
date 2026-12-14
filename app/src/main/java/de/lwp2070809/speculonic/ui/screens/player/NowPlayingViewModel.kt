@@ -136,6 +136,23 @@ class NowPlayingViewModel @Inject constructor(
         }
     }
 
+    fun clearCurrentSong() {
+        if (currentSongId == null && lyricsSongId == null) return
+        currentSongId = null
+        lyricsSongId = null
+        starObservationJob?.cancel()
+        lyricsJob?.cancel()
+        _uiState.update {
+            it.copy(
+                lyricsLines = emptyList(),
+                rawLyrics = null,
+                isLoadingLyrics = false,
+                isStarred = false,
+                currentSong = null
+            )
+        }
+    }
+
     fun toggleFavorite() {
         val id = currentSongId ?: return
         val currentState = _uiState.value.isStarred

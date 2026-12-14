@@ -39,8 +39,7 @@ fun SongCollectionActionBar(
     isStreamingAllowed: Boolean,
     activeDownloads: Set<String>,
     downloadedIds: Set<String>,
-    onDownloadAll: () -> Unit,
-    onBeforePlay: () -> Unit = {}
+    onDownloadAll: () -> Unit
 ) {
     val playbackController = LocalPlaybackController.current
     val mediaItemConverter = LocalMediaItemConverter.current
@@ -51,14 +50,12 @@ fun SongCollectionActionBar(
     }
     ActionButtonsRow(
         onPlayAll = {
-            onBeforePlay()
             val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
             if (mediaItems.isNotEmpty()) {
                 playbackController.play(mediaItems, 0, shuffle = false, queueTitle = queueTitle)
             }
         },
         onShuffle = {
-            onBeforePlay()
             val mediaItems = playableSongs.map { mediaItemConverter.toMediaItem(it) }
             if (mediaItems.isNotEmpty()) {
                 playbackController.play(mediaItems, mediaItems.indices.random(), shuffle = true, queueTitle = queueTitle)

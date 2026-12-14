@@ -4,33 +4,52 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
-import de.lwp2070809.speculonic.ui.screens.player.components.ExtraControls
 import de.lwp2070809.speculonic.ui.screens.player.components.MainControls
+import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingDragModifiers
 import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingTopBar
 import de.lwp2070809.speculonic.ui.screens.player.components.PlaybackSeekBar
 import de.lwp2070809.speculonic.ui.screens.player.components.SongInfo
 import de.lwp2070809.speculonic.ui.screens.player.components.SquareArtworkCard
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * 平板电脑/横屏宽屏沉浸式播放器双栏布局。
- * 左栏呈现通用顶栏、大封面与完整控制底座（挂载 dragModifier 支持随手下拉折叠）；
- * 右栏呈现常驻沉浸式歌词卡片（保持独立滚动寻道，不干扰手势）。
- * 外部由 NowPlayingScaffold 统一驱动手势与模糊背景。
+ * 左栏呈现通用顶栏（含睡眠定时器胶囊）、大封面、长按看详情的歌曲信息与完整控制底座；
+ * 右栏支持“歌词 / 队列”双态点击与左右滑动手势原地平滑切换，左栏始终常驻同屏。
  */
 @Composable
 fun NowPlayingExpanded(
@@ -38,33 +57,66 @@ fun NowPlayingExpanded(
     uiState: NowPlayingUiState,
     playbackController: PlaybackController,
     viewModel: NowPlayingViewModel,
+    showQueue: Boolean,
+    onShowQueueChange: (Boolean) -> Unit,
     isEffectivelyOnline: Boolean,
     onCollapse: () -> Unit,
-    onShowQueue: () -> Unit,
     onShowSleepTimer: () -> Unit,
     onShowSongInfo: () -> Unit,
-    modifier: Modifier = Modifier,
-    dragModifier: Modifier = Modifier
+    dragModifiers: NowPlayingDragModifiers,
+    modifier: Modifier = Modifier
 ) {
+    val pagerState = rememberPagerState(
+        initialPage = if (showQueue) 1 else 0,
+        pageCount = { 2 }
+    )
+    val queueListState = rememberLazyListState()
+    val currentOnShowQueueChange by rememberUpdatedState(onShowQueueChange)
+
+    val isQueuePageTargeted = showQueue || pagerState.currentPage == 1
+    LaunchedEffect(isQueuePageTargeted) {
+        if (isQueuePageTargeted && playbackState.currentIndex in playbackState.currentQueue.indices) {
+            queueListState.scrollToItem((playbackState.currentIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    LaunchedEffect(showQueue) {
+        val targetPage = if (showQueue) 1 else 0
+        if (pagerState.currentPage != targetPage) {
+            pagerState.animateScrollToPage(targetPage)
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                currentOnShowQueueChange(settled == 1)
+            }
+    }
+
     Row(
         modifier = modifier
             .fillMaxSize()
             .navigationBarsPadding()
     ) {
-        // 左半栏（1f 权重）：顶栏、大唱片封面及主播放控制（支持下拉手势折叠）
+        // 左半栏（1f 权重）：顶栏、大唱片封面及主播放控制（支持下滑折叠）
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(horizontal = 32.dp, vertical = 16.dp)
-                .then(dragModifier),
+                .padding(start = 32.dp, end = 24.dp, top = 16.dp, bottom = 16.dp)
+                .then(dragModifiers.collapseOnly),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 顶部工具栏（共用组件，位于左半栏顶端）
             NowPlayingTopBar(
                 title = playbackState.queueTitle,
+                isSleepTimerRunning = playbackState.isSleepTimerRunning,
+                sleepTimerMode = playbackState.sleepTimerMode,
+                sleepTimerRemainingMillisFlow = playbackController.sleepTimerRemainingMillis,
+                sleepTimerSongsRemaining = playbackState.sleepTimerSongsRemaining,
                 onCollapse = onCollapse,
-                onShowQueue = onShowQueue
+                onShowSleepTimer = onShowSleepTimer
             )
 
             Box(
@@ -86,15 +138,23 @@ fun NowPlayingExpanded(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                SongInfo(playbackState)
+                SongInfo(
+                    playbackState = playbackState,
+                    onLongClick = onShowSongInfo
+                )
                 PlaybackSeekBar(playbackState, playbackController)
-                MainControls(playbackState, playbackController, onShowSongInfo)
-                ExtraControls(playbackState, uiState, viewModel, isEffectivelyOnline, onShowSleepTimer)
+                MainControls(
+                    playbackState = playbackState,
+                    playbackController = playbackController,
+                    isStarred = uiState.isStarred,
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    onToggleFavorite = { viewModel.toggleFavorite() }
+                )
             }
         }
 
-        // 右半栏（1f 权重）：常驻沉浸式歌词卡片（保持纯净独立滚动与寻道，不挂载折叠手势）
-        Box(
+        // 右半栏（1f 权重）：“歌词 / 队列”双态容器（支持顶部点击与左右滑动切换，保持独立垂直滚动）
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -102,14 +162,120 @@ fun NowPlayingExpanded(
                 .clip(RoundedCornerShape(24.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
         ) {
-            LyricsView(
-                lyricsLines = uiState.lyricsLines,
-                rawLyrics = uiState.rawLyrics,
-                currentPositionFlow = playbackController.currentPosition,
-                isLoading = uiState.isLoadingLyrics,
-                onSeek = { playbackController.seekTo(it) },
-                modifier = Modifier.fillMaxSize()
+            ExpandedRightPaneSwitcher(
+                showQueue = pagerState.currentPage == 1,
+                onSelectQueue = onShowQueueChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp)
             )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) { page ->
+                if (page == 0) {
+                    LyricsView(
+                        lyricsLines = uiState.lyricsLines,
+                        rawLyrics = uiState.rawLyrics,
+                        currentPositionFlow = playbackController.currentPosition,
+                        isLoading = uiState.isLoadingLyrics,
+                        onSeek = { playbackController.seekTo(it) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    NowPlayingQueueContent(
+                        queue = playbackState.currentQueue,
+                        currentIndex = playbackState.currentIndex,
+                        onItemClick = { playbackController.skipToQueueItem(it) },
+                        onRemoveItem = { playbackController.removeFromQueue(it) },
+                        listState = queueListState,
+                        showSummaryRow = true,
+                        onClearQueue = { playbackController.clearQueue() },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ExpandedRightPaneSwitcher(
+    showQueue: Boolean,
+    onSelectQueue: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(4.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PaneSwitchPill(
+                    label = stringResource(R.string.lyrics),
+                    selected = !showQueue,
+                    onClick = { onSelectQueue(false) }
+                )
+                PaneSwitchPill(
+                    label = stringResource(R.string.tab_queue),
+                    selected = showQueue,
+                    onClick = { onSelectQueue(true) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaneSwitchPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(containerColor)
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick
+            )
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor
+        )
     }
 }

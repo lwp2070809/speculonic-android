@@ -129,7 +129,7 @@ class NavigationState(
 
     private fun isDetailDrillDown(prev: AppRoute, next: AppRoute): Boolean {
         if (prev is AppRoute.ArtistDetail && next is AppRoute.AlbumDetail) return true
-        if (prev is AppRoute.DownloadManager || prev is AppRoute.PlaybackQueue) return true
+        if (prev is AppRoute.DownloadManager) return true
         return false
     }
 

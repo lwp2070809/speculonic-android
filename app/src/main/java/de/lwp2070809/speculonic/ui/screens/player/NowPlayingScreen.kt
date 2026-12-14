@@ -1,27 +1,43 @@
 package de.lwp2070809.speculonic.ui.screens.player
 
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.playback.SleepTimerMode
 import de.lwp2070809.speculonic.ui.components.SongDetailDialog
@@ -29,6 +45,11 @@ import de.lwp2070809.speculonic.ui.composition.LocalNavigator
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 import de.lwp2070809.speculonic.ui.navigation.AppRoute
 import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingScaffold
+import kotlinx.coroutines.launch
+
+private const val QUEUE_FLING_VELOCITY_THRESHOLD = 800f
+private const val QUEUE_OPEN_ANIM_DURATION_MS = 280
+private const val QUEUE_CLOSE_ANIM_DURATION_MS = 240
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,23 +64,118 @@ fun NowPlayingScreen(
     val navigator = LocalNavigator.current
     val playbackState by playbackController.playbackState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    
+
     var showLyricsMobile by rememberSaveable { mutableStateOf(false) }
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerTimeDialog by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSongsDialog by rememberSaveable { mutableStateOf(false) }
+    var showSongInfo by rememberSaveable { mutableStateOf(false) }
 
-    val queueSheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
     val sleepTimerSheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
 
-    var showSongInfo by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val openThresholdPx = remember(density) { with(density) { 100.dp.toPx() } }
+    val closeThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
+    var isDraggingQueue by remember { mutableStateOf(false) }
+    var dragQueueProgress by remember { mutableFloatStateOf(0f) }
+    var pendingSnapProgress by remember { mutableStateOf<Float?>(null) }
+    var useSpringTransition by remember { mutableStateOf(false) }
+    var settleRequestId by remember { mutableIntStateOf(0) }
+    val queueOpenProgress = remember { Animatable(if (showQueue && !isExpanded) 1f else 0f) }
+
+    fun currentQueueProgressValue(): Float = if (isDraggingQueue) {
+        dragQueueProgress
+    } else {
+        pendingSnapProgress ?: queueOpenProgress.value
+    }
+
+    fun settleQueueDrag(targetOpen: Boolean) {
+        pendingSnapProgress = dragQueueProgress
+        useSpringTransition = true
+        isDraggingQueue = false
+        showQueue = targetOpen
+        settleRequestId++
+    }
+
+    LaunchedEffect(isVisible) {
+        if (!isVisible) {
+            showQueue = false
+            isDraggingQueue = false
+            dragQueueProgress = 0f
+            pendingSnapProgress = null
+            useSpringTransition = false
+            queueOpenProgress.snapTo(0f)
+        }
+    }
+
+    LaunchedEffect(showQueue, isExpanded, settleRequestId) {
+        if (isExpanded) {
+            isDraggingQueue = false
+            pendingSnapProgress = null
+            useSpringTransition = false
+            queueOpenProgress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (isDraggingQueue) return@LaunchedEffect
+
+        pendingSnapProgress?.let { snap ->
+            pendingSnapProgress = null
+            queueOpenProgress.snapTo(snap)
+        }
+
+        val target = if (showQueue) 1f else 0f
+        if (queueOpenProgress.value != target) {
+            val spec: androidx.compose.animation.core.AnimationSpec<Float> = if (useSpringTransition) {
+                spring(stiffness = Spring.StiffnessMediumLow)
+            } else {
+                tween(
+                    durationMillis = if (showQueue) QUEUE_OPEN_ANIM_DURATION_MS else QUEUE_CLOSE_ANIM_DURATION_MS,
+                    easing = FastOutSlowInEasing
+                )
+            }
+            useSpringTransition = false
+            queueOpenProgress.animateTo(targetValue = target, animationSpec = spec)
+        } else {
+            useSpringTransition = false
+        }
+    }
+
+    // 独立歌曲音乐队列页面的二级系统返回隔离：展开时仅关闭队列页，不影响外层正在播放页面
+    val queueNavEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    LaunchedEffect(showQueue, isExpanded, isVisible) {
+        if (isVisible && showQueue && !isExpanded) {
+            snapshotFlow { queueNavEventState.transitionState }
+                .collect { transitionState ->
+                    if (transitionState is NavigationEventTransitionState.InProgress) {
+                        isDraggingQueue = false
+                        pendingSnapProgress = null
+                        queueOpenProgress.snapTo((1f - transitionState.latestEvent.progress).coerceIn(0f, 1f))
+                    }
+                }
+        }
+    }
+
+    NavigationBackHandler(
+        state = queueNavEventState,
+        isBackEnabled = isVisible && showQueue && !isExpanded,
+        onBackCancelled = {
+            scope.launch {
+                queueOpenProgress.animateTo(1f, tween(durationMillis = 180))
+            }
+        },
+        onBackCompleted = {
+            isDraggingQueue = false
+            pendingSnapProgress = null
+            useSpringTransition = false
+            showQueue = false
+        }
+    )
 
     LaunchedEffect(playbackState.currentSongId, playbackState.currentSongTitle, playbackState.currentArtist) {
         if (playbackState.currentSongId.isNotEmpty()) {
@@ -68,79 +184,142 @@ fun NowPlayingScreen(
                 title = playbackState.currentSongTitle,
                 songId = playbackState.currentSongId
             )
+        } else {
+            viewModel.clearCurrentSong()
         }
     }
 
-    NowPlayingScaffold(
-        artworkId = playbackState.artworkId,
-        artworkUri = playbackState.artworkUri,
-        playerBackgroundMode = uiState.playerBackgroundMode,
-        isVisible = isVisible,
-        onCollapse = onCollapse,
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures { }
+            .onSizeChanged { size ->
+                if (size.height > 0) {
+                    containerHeightPx = size.height.toFloat()
+                }
             }
-    ) { dragModifier ->
-        if (isExpanded) {
-            NowPlayingExpanded(
-                playbackState = playbackState,
-                uiState = uiState,
-                playbackController = playbackController,
-                viewModel = viewModel,
-                isEffectivelyOnline = isEffectivelyOnline,
-                onCollapse = onCollapse,
-                onShowQueue = { showQueue = true },
-                onShowSleepTimer = { showSleepTimerSheet = true },
-                onShowSongInfo = { showSongInfo = true },
-                dragModifier = dragModifier
-            )
-        } else {
-            NowPlayingMobile(
-                playbackState = playbackState,
-                uiState = uiState,
-                playbackController = playbackController,
-                viewModel = viewModel,
-                showLyrics = showLyricsMobile,
-                onToggleLyrics = { showLyricsMobile = !showLyricsMobile },
-                isEffectivelyOnline = isEffectivelyOnline,
-                onCollapse = onCollapse,
-                onShowQueue = { showQueue = true },
-                onShowSleepTimer = { showSleepTimerSheet = true },
-                onShowSongInfo = { showSongInfo = true },
-                dragModifier = dragModifier
-            )
+    ) {
+        NowPlayingScaffold(
+            artworkId = playbackState.artworkId,
+            artworkUri = playbackState.artworkUri,
+            playerBackgroundMode = uiState.playerBackgroundMode,
+            isVisible = isVisible,
+            onCollapse = onCollapse,
+            canOpenQueue = !isExpanded && !showQueue,
+            contentAlphaProvider = {
+                if (isExpanded) 1f else (1f - currentQueueProgressValue() * 2f).coerceIn(0f, 1f)
+            },
+            onQueueDragStart = {
+                if (!isExpanded) {
+                    dragQueueProgress = 0f
+                    isDraggingQueue = true
+                }
+            },
+            onQueueDrag = { dragUpPx ->
+                if (!isExpanded && containerHeightPx > 0f) {
+                    dragQueueProgress = (dragUpPx / containerHeightPx).coerceIn(0f, 1f)
+                }
+            },
+            onQueueDragEnd = { dragUpPx, velocityY ->
+                if (!isExpanded) {
+                    val shouldOpen = dragUpPx > openThresholdPx || velocityY < -QUEUE_FLING_VELOCITY_THRESHOLD
+                    settleQueueDrag(shouldOpen)
+                }
+            },
+            onQueueDragCancel = {
+                if (!isExpanded) {
+                    settleQueueDrag(showQueue)
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { }
+                }
+        ) { dragModifiers ->
+            if (isExpanded) {
+                NowPlayingExpanded(
+                    playbackState = playbackState,
+                    uiState = uiState,
+                    playbackController = playbackController,
+                    viewModel = viewModel,
+                    showQueue = showQueue,
+                    onShowQueueChange = { showQueue = it },
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    onCollapse = onCollapse,
+                    onShowSleepTimer = { showSleepTimerSheet = true },
+                    onShowSongInfo = { showSongInfo = true },
+                    dragModifiers = dragModifiers
+                )
+            } else {
+                NowPlayingMobile(
+                    playbackState = playbackState,
+                    uiState = uiState,
+                    playbackController = playbackController,
+                    viewModel = viewModel,
+                    showLyrics = showLyricsMobile,
+                    onToggleLyrics = { showLyricsMobile = !showLyricsMobile },
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    onCollapse = onCollapse,
+                    onShowQueue = { showQueue = true },
+                    onShowSleepTimer = { showSleepTimerSheet = true },
+                    onShowSongInfo = { showSongInfo = true },
+                    dragModifiers = dragModifiers
+                )
+            }
         }
-    }
 
-    
-    if (showQueue) {
-        ModalBottomSheet(
-            onDismissRequest = { showQueue = false },
-            sheetState = queueSheetState
-        ) {
-            QueueView(
+        val isMobileQueueActive by remember(isExpanded) {
+            computedStateOf { !isExpanded && (showQueue || currentQueueProgressValue() > 0f) }
+        }
+        if (isMobileQueueActive) {
+            NowPlayingQueueScreen(
                 queue = playbackState.currentQueue,
                 currentIndex = playbackState.currentIndex,
-                onItemClick = { 
-                    playbackController.skipToQueueItem(it)
+                queueTitle = playbackState.queueTitle,
+                onItemClick = { playbackController.skipToQueueItem(it) },
+                onRemoveItem = { playbackController.removeFromQueue(it) },
+                onClearQueue = { playbackController.clearQueue() },
+                onClose = {
+                    isDraggingQueue = false
+                    pendingSnapProgress = null
+                    useSpringTransition = false
                     showQueue = false
                 },
-                onRemoveItem = { playbackController.removeFromQueue(it) },
+                onDragDownStart = {
+                    dragQueueProgress = pendingSnapProgress ?: queueOpenProgress.value
+                    isDraggingQueue = true
+                },
+                onDragDownDelta = { dy ->
+                    if (containerHeightPx > 0f) {
+                        isDraggingQueue = true
+                        dragQueueProgress = (dragQueueProgress - dy / containerHeightPx).coerceIn(0f, 1f)
+                    }
+                },
+                onDragDownEnd = { velocityY ->
+                    val draggedDownPx = (1f - dragQueueProgress) * containerHeightPx
+                    val shouldClose = velocityY > QUEUE_FLING_VELOCITY_THRESHOLD ||
+                        (draggedDownPx > closeThresholdPx && velocityY >= -QUEUE_FLING_VELOCITY_THRESHOLD)
+                    settleQueueDrag(!shouldClose)
+                },
+                onDragDownCancel = {
+                    settleQueueDrag(showQueue)
+                },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.8f)
-                    .padding(16.dp),
-                applyMiniPlayerInset = false
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = (1f - currentQueueProgressValue()) * size.height
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures { }
+                    }
             )
         }
     }
 
-    
     if (showSleepTimerSheet) {
         val context = LocalContext.current
         val resources = LocalResources.current
+        val sleepTimerRemainingMillis by playbackController.sleepTimerRemainingMillis.collectAsStateWithLifecycle()
         ModalBottomSheet(
             onDismissRequest = {
                 showSleepTimerTimeDialog = false
@@ -154,7 +333,7 @@ fun NowPlayingScreen(
                 lastMinutes = uiState.lastSleepTimerMinutes,
                 lastSongCount = uiState.lastSleepTimerSongCount,
                 isTimerRunning = playbackState.isSleepTimerRunning,
-                remainingMillis = playbackState.sleepTimerRemainingMillis,
+                remainingMillis = sleepTimerRemainingMillis,
                 songsRemaining = playbackState.sleepTimerSongsRemaining,
                 showTimeDialog = showSleepTimerTimeDialog,
                 onShowTimeDialogChange = { showSleepTimerTimeDialog = it },

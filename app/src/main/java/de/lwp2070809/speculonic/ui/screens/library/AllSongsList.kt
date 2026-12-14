@@ -88,7 +88,11 @@ fun AllSongsList(
                     coverRequester = coverRequester,
                     context = context,
                     onClick = {
-                        if (isDualPane) navigator?.navigate(AppRoute.PlaybackQueue)
+                        if (isDualPane) {
+                            song.albumId?.takeIf { it.isNotBlank() }?.let { albumId ->
+                                navigator?.navigate(AppRoute.AlbumDetail(albumId))
+                            }
+                        }
                         scope.launch {
                             val totalCount = songsPaged.itemCount
                             val windowSize = 100

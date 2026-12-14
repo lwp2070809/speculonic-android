@@ -1,17 +1,9 @@
 package de.lwp2070809.speculonic.ui.components.songdetail
 
 import android.content.Context
-import android.view.ViewConfiguration
-import androidx.compose.foundation.Indication
-import androidx.compose.foundation.IndicationNodeFactory
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.PressGestureScope
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,24 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
-import androidx.compose.ui.node.DelegatableNode
-import androidx.compose.ui.node.DelegatingNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.ObserverModifierNode
-import androidx.compose.ui.node.SemanticsModifierNode
-import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.node.observeReads
-import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.SemanticsPropertyReceiver
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,12 +34,10 @@ import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.data.db.entities.SongEntity
 import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.ui.components.Sha1State
+import de.lwp2070809.speculonic.ui.components.longPressAction
 import de.lwp2070809.speculonic.util.CopyLimit
 import de.lwp2070809.speculonic.util.FormatUtils
 import de.lwp2070809.speculonic.util.SongAudioMetadataExtractor
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun LocalDbTab(
@@ -383,131 +358,12 @@ private fun Modifier.longPressCopy(
     copyActionLabel: String?,
     copyable: Boolean = value.isCopyableDetailValue()
 ): Modifier = if (onCopy != null && copyable) {
-    clip(DetailItemClipShape).then(
-        LongPressCopyElement(
-            label = label,
-            value = value,
-            onCopy = onCopy,
-            copyActionLabel = copyActionLabel
-        )
+    clip(DetailItemClipShape).longPressAction(
+        longClickLabel = copyActionLabel,
+        onLongPress = { onCopy(label, value) }
     )
 } else {
     this
-}
-
-private data class LongPressCopyElement(
-    val label: String,
-    val value: String,
-    val onCopy: (String, String) -> Unit,
-    val copyActionLabel: String?
-) : ModifierNodeElement<LongPressCopyNode>() {
-    override fun create() = LongPressCopyNode(label, value, onCopy, copyActionLabel)
-
-    override fun update(node: LongPressCopyNode) {
-        node.update(label, value, onCopy, copyActionLabel)
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "longPressCopy"
-        properties["label"] = label
-        properties["copyActionLabel"] = copyActionLabel
-    }
-}
-
-// 仅在无短按导航动作时接管长按并保留默认水波纹，避免 combinedClickable 暴露无效 OnClick 无障碍语义
-private class LongPressCopyNode(
-    private var label: String,
-    private var value: String,
-    private var onCopy: (String, String) -> Unit,
-    private var copyActionLabel: String?
-) : DelegatingNode(),
-    SemanticsModifierNode,
-    CompositionLocalConsumerModifierNode,
-    ObserverModifierNode {
-    override val shouldMergeDescendantSemantics: Boolean = true
-
-    private val interactionSource = MutableInteractionSource()
-    private var indicationNode: DelegatableNode? = null
-    private var currentIndicationFactory: IndicationNodeFactory? = null
-
-    init {
-        delegate(
-            SuspendingPointerInputModifierNode {
-                detectTapGestures(
-                    onPress = { offset -> handleDelayedPress(offset) },
-                    onLongPress = {
-                        currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.LongPress)
-                        onCopy(label, value)
-                    }
-                )
-            }
-        )
-    }
-
-    // 延迟到系统点击超时后再发射水波纹，避免滚动列表或轻触不可点击条目时闪现水波纹
-    private suspend fun PressGestureScope.handleDelayedPress(offset: Offset) = coroutineScope {
-        val press = PressInteraction.Press(offset)
-        var endInteraction: PressInteraction? = null
-        val delayJob = launch {
-            delay(ViewConfiguration.getTapTimeout().toLong())
-            if (interactionSource.tryEmit(press)) {
-                endInteraction = PressInteraction.Cancel(press)
-            }
-        }
-        try {
-            val released = tryAwaitRelease()
-            delayJob.cancel()
-            if (endInteraction != null && released) {
-                endInteraction = PressInteraction.Release(press)
-            }
-        } finally {
-            delayJob.cancel()
-            endInteraction?.let {
-                endInteraction = null
-                interactionSource.tryEmit(it)
-            }
-        }
-    }
-
-    override fun onAttach() {
-        updateIndication()
-    }
-
-    override fun onObservedReadsChanged() {
-        updateIndication()
-    }
-
-    private fun updateIndication() {
-        var resolved: Indication? = null
-        observeReads {
-            resolved = currentValueOf(LocalIndication)
-        }
-        val factory = resolved as? IndicationNodeFactory
-        if (factory != currentIndicationFactory) {
-            indicationNode?.let { undelegate(it) }
-            currentIndicationFactory = factory
-            indicationNode = factory?.create(interactionSource)?.also { delegate(it) }
-        }
-    }
-
-    fun update(
-        label: String,
-        value: String,
-        onCopy: (String, String) -> Unit,
-        copyActionLabel: String?
-    ) {
-        this.label = label
-        this.value = value
-        this.onCopy = onCopy
-        this.copyActionLabel = copyActionLabel
-    }
-
-    override fun SemanticsPropertyReceiver.applySemantics() {
-        onLongClick(label = copyActionLabel) {
-            onCopy(label, value)
-            true
-        }
-    }
 }
 
 @Composable

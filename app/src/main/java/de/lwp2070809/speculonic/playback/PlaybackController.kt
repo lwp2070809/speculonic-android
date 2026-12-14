@@ -110,6 +110,9 @@ class PlaybackController @Inject constructor(
     private val _currentPosition = MutableStateFlow(0L)
     val currentPosition = _currentPosition.asStateFlow()
 
+    private val _sleepTimerRemainingMillis = MutableStateFlow(0L)
+    val sleepTimerRemainingMillis = _sleepTimerRemainingMillis.asStateFlow()
+
     private val _isSessionReady = MutableStateFlow(false)
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -258,7 +261,7 @@ class PlaybackController @Inject constructor(
                     if (ready) {
                         flushPendingActionsIfReady(controller)
                     }
-                    updateState()
+                    updateState(refreshQueue = false)
                 }
 
                 override fun onDisconnected(controller: MediaController) {
@@ -336,26 +339,32 @@ class PlaybackController @Inject constructor(
         val remainingMillis = if (isTimerRunning) {
             (sleepTimerDeadlineRealtime - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         } else {
-            currentState.sleepTimerRemainingMillis
+            _sleepTimerRemainingMillis.value
         }
 
-        val timerChanged = kotlin.math.abs(remainingMillis - currentState.sleepTimerRemainingMillis) >= 1000L
+        val timerChanged = kotlin.math.abs(remainingMillis - _sleepTimerRemainingMillis.value) >= 1000L ||
+            (remainingMillis == 0L && _sleepTimerRemainingMillis.value != 0L)
+        if (timerChanged) {
+            _sleepTimerRemainingMillis.value = remainingMillis
+        }
         val effectiveDur = resolveEffectiveDuration(controller.duration, controller.currentMediaItem)
         val durationChanged = effectiveDur > 0L && effectiveDur != currentState.duration
-        if (timerChanged || durationChanged) {
+        if (durationChanged) {
             _playbackState.value = currentState.copy(
                 currentPosition = pos,
-                duration = if (durationChanged) effectiveDur else currentState.duration,
-                sleepTimerRemainingMillis = remainingMillis
+                duration = effectiveDur
             )
         }
     }
 
-    private fun updateState(events: Player.Events? = null) {
+    private fun updateState(
+        events: Player.Events? = null,
+        refreshQueue: Boolean = events == null || events.contains(Player.EVENT_TIMELINE_CHANGED)
+    ) {
         val controller = controller ?: return
         val currentMediaItem = controller.currentMediaItem
 
-        val queue = if (events == null || events.contains(Player.EVENT_TIMELINE_CHANGED)) {
+        val queue = if (refreshQueue || _playbackState.value.currentQueue.size != controller.mediaItemCount) {
             List(controller.mediaItemCount, controller::getMediaItemAt)
         } else {
             _playbackState.value.currentQueue
@@ -380,6 +389,7 @@ class PlaybackController @Inject constructor(
 
         val pos = controller.currentPosition
         _currentPosition.value = pos
+        _sleepTimerRemainingMillis.value = remainingMillis
 
         _playbackState.value = _playbackState.value.copy(
             currentSongId = currentMediaItem?.mediaId ?: "",
@@ -541,6 +551,7 @@ class PlaybackController @Inject constructor(
             android.os.SystemClock.elapsedRealtime() + totalMillis
         } else 0L
 
+        _sleepTimerRemainingMillis.value = totalMillis
         _playbackState.value = _playbackState.value.copy(
             sleepTimerRemainingMillis = totalMillis,
             isSleepTimerRunning = mode != SleepTimerMode.OFF,
@@ -562,6 +573,7 @@ class PlaybackController @Inject constructor(
 
     fun cancelSleepTimer() {
         sleepTimerDeadlineRealtime = 0L
+        _sleepTimerRemainingMillis.value = 0L
         _playbackState.value = _playbackState.value.copy(
             sleepTimerRemainingMillis = 0L,
             isSleepTimerRunning = false,
@@ -591,6 +603,15 @@ class PlaybackController @Inject constructor(
                 } else {
                     controller.removeMediaItem(index)
                 }
+            }
+        }
+    }
+
+    fun clearQueue() {
+        executeWhenReady { controller ->
+            if (controller.mediaItemCount > 0) {
+                controller.stop()
+                controller.clearMediaItems()
             }
         }
     }

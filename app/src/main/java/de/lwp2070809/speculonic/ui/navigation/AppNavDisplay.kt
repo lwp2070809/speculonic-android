@@ -60,7 +60,6 @@ import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
-import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 import de.lwp2070809.speculonic.util.LogManager
 import de.lwp2070809.speculonic.ui.screens.details.AlbumDetailScreen
 import de.lwp2070809.speculonic.ui.screens.details.AlbumDetailViewModel
@@ -76,7 +75,6 @@ import de.lwp2070809.speculonic.ui.screens.library.AlbumGrid
 import de.lwp2070809.speculonic.ui.screens.library.FavoriteList
 import de.lwp2070809.speculonic.ui.screens.library.LibraryScreen
 import de.lwp2070809.speculonic.ui.screens.library.LibraryViewModel
-import de.lwp2070809.speculonic.ui.screens.player.PlaybackQueuePane
 import de.lwp2070809.speculonic.ui.screens.settings.AboutSettings
 import de.lwp2070809.speculonic.ui.screens.settings.AdvancedSettings
 import de.lwp2070809.speculonic.ui.screens.settings.AppearanceSettings
@@ -272,9 +270,6 @@ fun AppNavDisplay(
                 isStreamingAllowed = isStreamingAllowed,
                 onBackClick = { navigator.goBack() }
             )
-        }
-        entry<AppRoute.PlaybackQueue>(metadata = detailMetadata) {
-            PlaybackQueuePane(playbackController = LocalPlaybackController.current)
         }
     }
 

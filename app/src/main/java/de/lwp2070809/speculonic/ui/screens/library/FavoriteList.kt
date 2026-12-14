@@ -73,9 +73,6 @@ fun FavoriteList(
     val playableSongs = remember(songs, transcodeIncompatible, isStreamingAllowed) {
         songs.filterPlayableSongs(transcodeIncompatible, isStreamingAllowed)
     }
-    val openQueueIfDualPane = {
-        if (isDualPane) navigator?.navigate(AppRoute.PlaybackQueue)
-    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -114,8 +111,7 @@ fun FavoriteList(
                         isStreamingAllowed = isStreamingAllowed,
                         activeDownloads = activeDownloads,
                         downloadedIds = downloadedIds,
-                        onDownloadAll = onDownloadAllClick,
-                        onBeforePlay = openQueueIfDualPane
+                        onDownloadAll = onDownloadAllClick
                     )
                 }
             } else {
@@ -149,7 +145,11 @@ fun FavoriteList(
                     isStreamingAllowed = isStreamingAllowed,
                     transcodeIncompatible = transcodeIncompatible,
                     onClick = {
-                        openQueueIfDualPane()
+                        if (isDualPane) {
+                            song.albumId?.takeIf { it.isNotBlank() }?.let { albumId ->
+                                navigator?.navigate(AppRoute.AlbumDetail(albumId))
+                            }
+                        }
                         playbackController.playSongFromList(playableSongs, song.id, mediaItemConverter, favoriteQueueTitle)
                     },
                     onStarClick = { star ->

@@ -70,10 +70,4 @@ sealed interface AppRoute : NavKey {
         override val defaultTitleRes: Int? get() = R.string.favorite_albums
         override val isListPane: Boolean get() = true
     }
-
-    @Serializable
-    data object PlaybackQueue : AppRoute {
-        override val isDefaultTopBar: Boolean get() = true
-        override val defaultTitleRes: Int? get() = R.string.queue
-    }
 }

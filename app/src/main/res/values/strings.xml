@@ -478,4 +478,18 @@
     <string name="id3_copy_space">Reading these tags requires a temporary copy with at least 128 MiB of storage left free.</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="action_copy">Copy</string>
+    <plurals name="sleep_timer_compact_songs">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <string name="sleep_timer_compact_queue_end">End</string>
+    <string name="cd_sleep_timer_status">Sleep timer: %1$s</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="tab_queue">Queue</string>
+    <string name="open_queue_hint">Open playback queue</string>
+    <string name="remove_from_queue">Remove from queue</string>
+    <string name="queue_empty">The playback queue is empty</string>
+    <string name="clear_queue">Clear Queue</string>
+    <string name="confirm_clear_queue">Clear the current playback queue?</string>
+    <string name="action_clear">Clear</string>
 </resources>

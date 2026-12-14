@@ -27,17 +27,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
-import de.lwp2070809.speculonic.ui.screens.player.components.ExtraControls
 import de.lwp2070809.speculonic.ui.screens.player.components.MainControls
+import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingDragModifiers
 import de.lwp2070809.speculonic.ui.screens.player.components.NowPlayingTopBar
 import de.lwp2070809.speculonic.ui.screens.player.components.PlaybackSeekBar
+import de.lwp2070809.speculonic.ui.screens.player.components.QueueDockRow
 import de.lwp2070809.speculonic.ui.screens.player.components.SongInfo
 import de.lwp2070809.speculonic.ui.screens.player.components.SquareArtworkCard
 
 /**
  * 手机移动端（窄屏）沉浸式播放器单栏布局。
- * 纯粹负责垂直流式排版：顶部工具栏、封面/歌词切换区及底部控制底座。
- * 外部由 NowPlayingScaffold 统一驱动手势与模糊背景。
+ * 垂直流式排版：顶部工具栏（含睡眠定时器胶囊）、封面/歌词切换区、长按看详情的歌曲信息、
+ * 进度条、含收藏的主控区以及贴底音乐队列触发 Dock 行。
  */
 @Composable
 fun NowPlayingMobile(
@@ -52,8 +53,8 @@ fun NowPlayingMobile(
     onShowQueue: () -> Unit,
     onShowSleepTimer: () -> Unit,
     onShowSongInfo: () -> Unit,
-    modifier: Modifier = Modifier,
-    dragModifier: Modifier = Modifier
+    dragModifiers: NowPlayingDragModifiers,
+    modifier: Modifier = Modifier
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val scrimBrush = remember(surfaceColor) {
@@ -76,12 +77,15 @@ fun NowPlayingMobile(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 顶部工具栏（共用组件）
                 NowPlayingTopBar(
                     title = playbackState.queueTitle,
+                    isSleepTimerRunning = playbackState.isSleepTimerRunning,
+                    sleepTimerMode = playbackState.sleepTimerMode,
+                    sleepTimerRemainingMillisFlow = playbackController.sleepTimerRemainingMillis,
+                    sleepTimerSongsRemaining = playbackState.sleepTimerSongsRemaining,
                     onCollapse = onCollapse,
-                    onShowQueue = onShowQueue,
-                    modifier = dragModifier
+                    onShowSleepTimer = onShowSleepTimer,
+                    modifier = dragModifiers.collapseOnly
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -99,7 +103,7 @@ fun NowPlayingMobile(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .then(if (!showLyrics) dragModifier else Modifier),
+                        .then(if (!showLyrics) dragModifiers.bidirectional else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
                     if (showArtwork) {
@@ -144,31 +148,44 @@ fun NowPlayingMobile(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // 歌曲信息
-                SongInfo(playbackState, modifier = dragModifier)
+                SongInfo(
+                    playbackState = playbackState,
+                    onLongClick = onShowSongInfo,
+                    modifier = dragModifiers.bidirectional
+                )
             }
         }
 
-        // 2. 下半部分（占 1f）：进度条、主播放按钮组及扩展功能栏
+        // 2. 下半部分（占 1f）：进度条、主播放按钮组及贴底音乐队列 Dock 行
         Box(
             modifier = Modifier
                 .navigationBarsPadding()
                 .fillMaxWidth()
                 .weight(1f)
                 .background(scrimBrush)
-                .then(dragModifier)
+                .then(dragModifiers.bidirectional)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.SpaceEvenly
-            ) {
-                PlaybackSeekBar(playbackState, playbackController)
-                MainControls(playbackState, playbackController, onShowSongInfo)
-                ExtraControls(playbackState, uiState, viewModel, isEffectivelyOnline, onShowSleepTimer)
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    PlaybackSeekBar(playbackState, playbackController)
+                    MainControls(
+                        playbackState = playbackState,
+                        playbackController = playbackController,
+                        isStarred = uiState.isStarred,
+                        isEffectivelyOnline = isEffectivelyOnline,
+                        onToggleFavorite = { viewModel.toggleFavorite() }
+                    )
+                }
+
+                QueueDockRow(onClick = onShowQueue)
             }
         }
     }

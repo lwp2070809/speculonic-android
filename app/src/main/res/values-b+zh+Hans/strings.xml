@@ -470,4 +470,17 @@
     <string name="id3_copy_space">临时空间不足，解析标签需至少保留 128 MiB 可用空间。</string>
     <string name="copied_to_clipboard">已复制到剪贴板</string>
     <string name="action_copy">复制</string>
+    <plurals name="sleep_timer_compact_songs">
+        <item quantity="other">%1$d 首</item>
+    </plurals>
+    <string name="sleep_timer_compact_queue_end">列表末</string>
+    <string name="cd_sleep_timer_status">睡眠定时器：%1$s</string>
+    <string name="lyrics">歌词</string>
+    <string name="tab_queue">队列</string>
+    <string name="open_queue_hint">打开播放队列</string>
+    <string name="remove_from_queue">从队列移除</string>
+    <string name="queue_empty">播放队列为空</string>
+    <string name="clear_queue">清空队列</string>
+    <string name="confirm_clear_queue">确定要清空当前播放队列吗？</string>
+    <string name="action_clear">清空</string>
 </resources>
