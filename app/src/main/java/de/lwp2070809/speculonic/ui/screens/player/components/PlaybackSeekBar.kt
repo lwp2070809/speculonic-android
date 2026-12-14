@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
 import de.lwp2070809.speculonic.util.FormatUtils
@@ -69,6 +70,11 @@ fun PlaybackSeekBar(
             FormatUtils.formatDuration(playbackState.duration)
         }
 
+        val labelMedium = MaterialTheme.typography.labelMedium
+        val tnumLabelStyle = remember(labelMedium) {
+            labelMedium.copy(fontFeatureSettings = "tnum")
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -77,11 +83,12 @@ fun PlaybackSeekBar(
                 currentPositionFlow = playbackController.currentPosition,
                 durationMs = playbackState.duration,
                 isDragging = isSliderDragging,
-                dragValue = sliderDragValue
+                dragValue = sliderDragValue,
+                style = tnumLabelStyle
             )
             Text(
                 text = formattedDuration,
-                style = MaterialTheme.typography.labelMedium,
+                style = tnumLabelStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -133,7 +140,8 @@ private fun PlaybackPositionText(
     currentPositionFlow: StateFlow<Long>,
     durationMs: Long,
     isDragging: Boolean,
-    dragValue: Float
+    dragValue: Float,
+    style: TextStyle
 ) {
     val currentPositionState = currentPositionFlow.collectAsStateWithLifecycle()
     val currentIsDragging by rememberUpdatedState(isDragging)
@@ -155,7 +163,7 @@ private fun PlaybackPositionText(
 
     Text(
         text = formattedPosition,
-        style = MaterialTheme.typography.labelMedium,
+        style = style,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }

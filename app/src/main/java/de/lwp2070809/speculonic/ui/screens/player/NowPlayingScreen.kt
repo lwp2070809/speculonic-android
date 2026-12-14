@@ -39,8 +39,11 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.network.model.PlaylistAddResult
 import de.lwp2070809.speculonic.playback.SleepTimerMode
+import de.lwp2070809.speculonic.ui.components.AddToPlaylistDialog
 import de.lwp2070809.speculonic.ui.components.SongDetailDialog
+import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalNavigator
 import de.lwp2070809.speculonic.ui.composition.LocalPlaybackController
 import de.lwp2070809.speculonic.ui.navigation.AppRoute
@@ -57,11 +60,15 @@ fun NowPlayingScreen(
     viewModel: NowPlayingViewModel,
     isExpanded: Boolean = false,
     isEffectivelyOnline: Boolean,
+    isStreamingAllowed: Boolean,
     isVisible: Boolean = true,
     onCollapse: () -> Unit
 ) {
     val playbackController = LocalPlaybackController.current
+    val downloadController = LocalDownloadController.current
     val navigator = LocalNavigator.current
+    val context = LocalContext.current
+    val resources = LocalResources.current
     val playbackState by playbackController.playbackState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -70,7 +77,19 @@ fun NowPlayingScreen(
     var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerTimeDialog by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSongsDialog by rememberSaveable { mutableStateOf(false) }
-    var showSongInfo by rememberSaveable { mutableStateOf(false) }
+    var songInfoTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var addToPlaylistTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val alignedCurrentSong = uiState.currentSong?.takeIf { it.id == playbackState.currentSongId }
+
+    LaunchedEffect(playbackState.currentSongId, alignedCurrentSong?.id, songInfoTargetId, addToPlaylistTargetId) {
+        if (songInfoTargetId != null && alignedCurrentSong?.id != songInfoTargetId) {
+            songInfoTargetId = null
+        }
+        if (addToPlaylistTargetId != null && alignedCurrentSong?.id != addToPlaylistTargetId) {
+            addToPlaylistTargetId = null
+        }
+    }
 
     val sleepTimerSheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -245,9 +264,22 @@ fun NowPlayingScreen(
                     showQueue = showQueue,
                     onShowQueueChange = { showQueue = it },
                     isEffectivelyOnline = isEffectivelyOnline,
+                    isStreamingAllowed = isStreamingAllowed,
+                    currentSong = alignedCurrentSong,
                     onCollapse = onCollapse,
                     onShowSleepTimer = { showSleepTimerSheet = true },
-                    onShowSongInfo = { showSongInfo = true },
+                    onShowSongInfo = { alignedCurrentSong?.let { songInfoTargetId = it.id } },
+                    onAddToPlaylist = { alignedCurrentSong?.let { addToPlaylistTargetId = it.id } },
+                    onDownloadClick = { alignedCurrentSong?.let(downloadController::downloadSong) },
+                    onRemoveDownloadClick = { alignedCurrentSong?.let { downloadController.removeDownload(it.id) } },
+                    onNavigateToAlbum = { albumId ->
+                        onCollapse()
+                        navigator?.navigate(AppRoute.AlbumDetail(albumId))
+                    },
+                    onNavigateToArtist = { artistId ->
+                        onCollapse()
+                        navigator?.navigate(AppRoute.ArtistDetail(artistId))
+                    },
                     dragModifiers = dragModifiers
                 )
             } else {
@@ -259,10 +291,23 @@ fun NowPlayingScreen(
                     showLyrics = showLyricsMobile,
                     onToggleLyrics = { showLyricsMobile = !showLyricsMobile },
                     isEffectivelyOnline = isEffectivelyOnline,
+                    isStreamingAllowed = isStreamingAllowed,
+                    currentSong = alignedCurrentSong,
                     onCollapse = onCollapse,
                     onShowQueue = { showQueue = true },
                     onShowSleepTimer = { showSleepTimerSheet = true },
-                    onShowSongInfo = { showSongInfo = true },
+                    onShowSongInfo = { alignedCurrentSong?.let { songInfoTargetId = it.id } },
+                    onAddToPlaylist = { alignedCurrentSong?.let { addToPlaylistTargetId = it.id } },
+                    onDownloadClick = { alignedCurrentSong?.let(downloadController::downloadSong) },
+                    onRemoveDownloadClick = { alignedCurrentSong?.let { downloadController.removeDownload(it.id) } },
+                    onNavigateToAlbum = { albumId ->
+                        onCollapse()
+                        navigator?.navigate(AppRoute.AlbumDetail(albumId))
+                    },
+                    onNavigateToArtist = { artistId ->
+                        onCollapse()
+                        navigator?.navigate(AppRoute.ArtistDetail(artistId))
+                    },
                     dragModifiers = dragModifiers
                 )
             }
@@ -317,8 +362,6 @@ fun NowPlayingScreen(
     }
 
     if (showSleepTimerSheet) {
-        val context = LocalContext.current
-        val resources = LocalResources.current
         val sleepTimerRemainingMillis by playbackController.sleepTimerRemainingMillis.collectAsStateWithLifecycle()
         ModalBottomSheet(
             onDismissRequest = {
@@ -367,20 +410,34 @@ fun NowPlayingScreen(
         }
     }
 
-    uiState.currentSong?.let { song ->
-        if (showSongInfo) {
+    alignedCurrentSong?.let { song ->
+        if (songInfoTargetId == song.id) {
             SongDetailDialog(
                 song = song,
-                onDismiss = { showSongInfo = false },
+                onDismiss = { songInfoTargetId = null },
                 onNavigateToAlbum = { albumId ->
-                    showSongInfo = false
+                    songInfoTargetId = null
                     onCollapse()
                     navigator?.navigate(AppRoute.AlbumDetail(albumId))
                 },
                 onNavigateToArtist = { artistId ->
-                    showSongInfo = false
+                    songInfoTargetId = null
                     onCollapse()
                     navigator?.navigate(AppRoute.ArtistDetail(artistId))
+                }
+            )
+        }
+        if (addToPlaylistTargetId == song.id) {
+            AddToPlaylistDialog(
+                song = song,
+                onDismiss = { addToPlaylistTargetId = null },
+                onResult = { result ->
+                    val message = when (result) {
+                        PlaylistAddResult.SUCCESS -> resources.getString(R.string.add_to_playlist_success)
+                        PlaylistAddResult.ALREADY_EXISTS -> resources.getString(R.string.song_already_in_playlist)
+                        PlaylistAddResult.ERROR -> resources.getString(R.string.add_to_playlist_error)
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             )
         }

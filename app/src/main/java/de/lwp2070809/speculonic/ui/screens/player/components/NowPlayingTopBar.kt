@@ -76,7 +76,7 @@ fun NowPlayingTopBar(
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.close),
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -84,7 +84,7 @@ fun NowPlayingTopBar(
             Text(
                 text = title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.app_name),
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -114,9 +114,9 @@ fun NowPlayingTopBar(
                         ) {
                             IconButton(onClick = onShowSleepTimer) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_symbol_timer),
+                                    painter = painterResource(id = R.drawable.ic_symbol_timer_outlined),
                                     contentDescription = stringResource(R.string.sleep_timer),
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

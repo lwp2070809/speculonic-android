@@ -492,4 +492,7 @@
     <string name="clear_queue">Clear Queue</string>
     <string name="confirm_clear_queue">Clear the current playback queue?</string>
     <string name="action_clear">Clear</string>
+    <string name="queue_dock_progress">Queue · %1$d/%2$d</string>
+    <string name="go_to_album">Go to Album</string>
+    <string name="go_to_artist">Go to Artist</string>
 </resources>

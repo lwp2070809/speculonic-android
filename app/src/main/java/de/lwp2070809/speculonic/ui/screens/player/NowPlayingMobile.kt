@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
 import de.lwp2070809.speculonic.ui.screens.player.components.MainControls
@@ -49,10 +50,17 @@ fun NowPlayingMobile(
     showLyrics: Boolean,
     onToggleLyrics: () -> Unit,
     isEffectivelyOnline: Boolean,
+    isStreamingAllowed: Boolean,
+    currentSong: Song?,
     onCollapse: () -> Unit,
     onShowQueue: () -> Unit,
     onShowSleepTimer: () -> Unit,
     onShowSongInfo: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onRemoveDownloadClick: () -> Unit,
+    onNavigateToAlbum: (String) -> Unit,
+    onNavigateToArtist: (String) -> Unit,
     dragModifiers: NowPlayingDragModifiers,
     modifier: Modifier = Modifier
 ) {
@@ -110,14 +118,9 @@ fun NowPlayingMobile(
                         SquareArtworkCard(
                             artworkId = playbackState.artworkId,
                             artworkUri = playbackState.artworkUri,
-                            onClick = onToggleLyrics,
-                            modifier = Modifier.graphicsLayer {
-                                val artworkAlpha = 1f - lyricsProgressState.value
-                                val artworkScale = 0.92f + 0.08f * artworkAlpha
-                                alpha = artworkAlpha
-                                scaleX = artworkScale
-                                scaleY = artworkScale
-                            }
+                            isPlaying = playbackState.showPauseButton,
+                            transitionProgressProvider = { 1f - lyricsProgressState.value },
+                            onClick = onToggleLyrics
                         )
                     }
 
@@ -152,6 +155,15 @@ fun NowPlayingMobile(
 
                 SongInfo(
                     playbackState = playbackState,
+                    currentSong = currentSong,
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    isStreamingAllowed = isStreamingAllowed,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onDownloadClick = onDownloadClick,
+                    onRemoveDownloadClick = onRemoveDownloadClick,
+                    onNavigateToAlbum = onNavigateToAlbum,
+                    onNavigateToArtist = onNavigateToArtist,
+                    onShowSongInfo = onShowSongInfo,
                     onLongClick = onShowSongInfo,
                     modifier = dragModifiers.bidirectional
                 )
@@ -185,7 +197,11 @@ fun NowPlayingMobile(
                     )
                 }
 
-                QueueDockRow(onClick = onShowQueue)
+                QueueDockRow(
+                    currentIndex = playbackState.currentIndex,
+                    queueSize = playbackState.currentQueue.size,
+                    onClick = onShowQueue
+                )
             }
         }
     }

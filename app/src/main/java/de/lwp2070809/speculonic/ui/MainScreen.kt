@@ -414,6 +414,7 @@ private fun MainContent(
                     viewModel = nowPlayingViewModel,
                     isExpanded = isExpanded,
                     isEffectivelyOnline = isEffectivelyOnline,
+                    isStreamingAllowed = isStreamingAllowed,
                     isVisible = showNowPlaying,
                     onCollapse = { showNowPlaying = false }
                 )

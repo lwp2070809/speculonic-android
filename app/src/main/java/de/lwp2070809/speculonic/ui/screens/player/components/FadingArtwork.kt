@@ -2,8 +2,10 @@ package de.lwp2070809.speculonic.ui.screens.player.components
 
 import android.net.Uri
 import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -45,14 +46,29 @@ import kotlinx.coroutines.delay
 
 private const val BLUR_BACKGROUND_DEBOUNCE_MS = 150L
 
+private val ArtworkCardShape = RoundedCornerShape(24.dp)
+
 @Composable
 fun SquareArtworkCard(
     artworkId: String?,
     artworkUri: Uri?,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+    transitionProgressProvider: (() -> Float)? = null,
     onClick: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    val ambientColor = remember(scrimColor) { scrimColor.copy(alpha = 0.3f) }
+    val spotColor = remember(scrimColor) { scrimColor.copy(alpha = 0.5f) }
+    val playPauseProgressState = animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "ArtworkPlayPauseScale"
+    )
+
     Box(
         modifier = modifier
             .layout { measurable, constraints ->
@@ -60,7 +76,21 @@ fun SquareArtworkCard(
                 val placeable = measurable.measure(Constraints.fixed(side, side))
                 layout(side, side) { placeable.placeRelative(0, 0) }
             }
-            .clip(shape)
+            .graphicsLayer {
+                val playProgress = playPauseProgressState.value
+                val transitionProgress = transitionProgressProvider?.invoke()?.coerceIn(0f, 1f) ?: 1f
+                val playScale = 0.92f + 0.08f * playProgress
+                val transitionScale = 0.92f + 0.08f * transitionProgress
+                val scale = playScale * transitionScale
+                alpha = transitionProgress
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = ((6f + 12f * playProgress) * transitionProgress).coerceAtLeast(0f).dp.toPx()
+                shape = ArtworkCardShape
+                clip = true
+                ambientShadowColor = ambientColor
+                spotShadowColor = spotColor
+            }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         ArtworkView(artworkId = artworkId, artworkUri = artworkUri)

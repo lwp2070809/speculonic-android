@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.lwp2070809.speculonic.R
+import de.lwp2070809.speculonic.network.model.Song
 import de.lwp2070809.speculonic.playback.PlaybackController
 import de.lwp2070809.speculonic.playback.PlaybackState
 import de.lwp2070809.speculonic.ui.screens.player.components.MainControls
@@ -60,9 +61,16 @@ fun NowPlayingExpanded(
     showQueue: Boolean,
     onShowQueueChange: (Boolean) -> Unit,
     isEffectivelyOnline: Boolean,
+    isStreamingAllowed: Boolean,
+    currentSong: Song?,
     onCollapse: () -> Unit,
     onShowSleepTimer: () -> Unit,
     onShowSongInfo: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onRemoveDownloadClick: () -> Unit,
+    onNavigateToAlbum: (String) -> Unit,
+    onNavigateToArtist: (String) -> Unit,
     dragModifiers: NowPlayingDragModifiers,
     modifier: Modifier = Modifier
 ) {
@@ -128,7 +136,8 @@ fun NowPlayingExpanded(
             ) {
                 SquareArtworkCard(
                     artworkId = playbackState.artworkId,
-                    artworkUri = playbackState.artworkUri
+                    artworkUri = playbackState.artworkUri,
+                    isPlaying = playbackState.showPauseButton
                 )
             }
 
@@ -140,6 +149,15 @@ fun NowPlayingExpanded(
             ) {
                 SongInfo(
                     playbackState = playbackState,
+                    currentSong = currentSong,
+                    isEffectivelyOnline = isEffectivelyOnline,
+                    isStreamingAllowed = isStreamingAllowed,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onDownloadClick = onDownloadClick,
+                    onRemoveDownloadClick = onRemoveDownloadClick,
+                    onNavigateToAlbum = onNavigateToAlbum,
+                    onNavigateToArtist = onNavigateToArtist,
+                    onShowSongInfo = onShowSongInfo,
                     onLongClick = onShowSongInfo
                 )
                 PlaybackSeekBar(playbackState, playbackController)
