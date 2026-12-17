@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -263,8 +264,23 @@ private fun ExpandedRightPaneSwitcher(
     onSelectQueue: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val indicatorColor = MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.9f)
-    val indicatorBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.surface.luminance() < 0.5f
+    val trackColor = if (isDark) {
+        colorScheme.surfaceContainerLowest.copy(alpha = 0.72f)
+    } else {
+        colorScheme.surfaceDim.copy(alpha = 0.72f)
+    }
+    val indicatorColor = if (isDark) {
+        lerp(colorScheme.surfaceContainerHighest, colorScheme.onSurface, 0.16f)
+    } else {
+        colorScheme.surfaceBright.copy(alpha = 0.96f)
+    }
+    val indicatorBorderColor = if (isDark) {
+        colorScheme.onSurface.copy(alpha = 0.14f)
+    } else {
+        colorScheme.outlineVariant.copy(alpha = 0.4f)
+    }
 
     Box(
         modifier = modifier,
@@ -272,7 +288,7 @@ private fun ExpandedRightPaneSwitcher(
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.6f)
+            color = trackColor
         ) {
             Layout(
                 modifier = Modifier
