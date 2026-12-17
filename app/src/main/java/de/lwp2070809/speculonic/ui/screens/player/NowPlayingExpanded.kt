@@ -1,7 +1,7 @@
 package de.lwp2070809.speculonic.ui.screens.player
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,23 +21,27 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.network.model.Song
@@ -50,6 +54,8 @@ import de.lwp2070809.speculonic.ui.screens.player.components.PlaybackSeekBar
 import de.lwp2070809.speculonic.ui.screens.player.components.SongInfo
 import de.lwp2070809.speculonic.ui.screens.player.components.SquareArtworkCard
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 平板电脑/横屏宽屏沉浸式播放器双栏布局。
@@ -82,6 +88,7 @@ fun NowPlayingExpanded(
         initialPage = if (showQueue) 1 else 0,
         pageCount = { 2 }
     )
+    val coroutineScope = rememberCoroutineScope()
     val queueListState = rememberLazyListState()
     val currentOnShowQueueChange by rememberUpdatedState(onShowQueueChange)
 
@@ -94,8 +101,14 @@ fun NowPlayingExpanded(
 
     LaunchedEffect(showQueue) {
         val targetPage = if (showQueue) 1 else 0
-        if (pagerState.currentPage != targetPage) {
-            pagerState.animateScrollToPage(targetPage)
+        if (pagerState.targetPage != targetPage) {
+            pagerState.animateScrollToPage(
+                page = targetPage,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
         }
     }
 
@@ -186,7 +199,22 @@ fun NowPlayingExpanded(
         ) {
             ExpandedRightPaneSwitcher(
                 showQueue = pagerState.currentPage == 1,
-                onSelectQueue = onShowQueueChange,
+                pageProgressProvider = {
+                    (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                },
+                onSelectQueue = { targetQueue ->
+                    val targetPage = if (targetQueue) 1 else 0
+                    onShowQueueChange(targetQueue)
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            page = targetPage,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        )
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp, bottom = 8.dp)
@@ -231,9 +259,13 @@ fun NowPlayingExpanded(
 @Composable
 private fun ExpandedRightPaneSwitcher(
     showQueue: Boolean,
+    pageProgressProvider: () -> Float,
     onSelectQueue: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val indicatorColor = MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.9f)
+    val indicatorBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center
@@ -242,67 +274,88 @@ private fun ExpandedRightPaneSwitcher(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.6f)
         ) {
-            Row(
+            Layout(
                 modifier = Modifier
                     .padding(4.dp)
                     .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PaneSwitchPill(
-                    label = stringResource(R.string.lyrics),
-                    selected = !showQueue,
-                    onClick = { onSelectQueue(false) }
+                content = {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(indicatorColor)
+                            .border(width = 1.dp, color = indicatorBorderColor, shape = CircleShape)
+                    )
+                    PaneSwitchLabel(
+                        label = stringResource(R.string.lyrics),
+                        selected = !showQueue,
+                        selectionFractionProvider = { 1f - pageProgressProvider() },
+                        onClick = { onSelectQueue(false) }
+                    )
+                    PaneSwitchLabel(
+                        label = stringResource(R.string.tab_queue),
+                        selected = showQueue,
+                        selectionFractionProvider = pageProgressProvider,
+                        onClick = { onSelectQueue(true) }
+                    )
+                }
+            ) { measurables, constraints ->
+                val gapPx = 4.dp.roundToPx()
+                val lyricsMeasurable = measurables[1]
+                val queueMeasurable = measurables[2]
+                val maxAllowedTabWidth = if (constraints.hasBoundedWidth) {
+                    ((constraints.maxWidth - gapPx) / 2).coerceAtLeast(0)
+                } else {
+                    Int.MAX_VALUE
+                }
+                val intrinsicWidth = maxOf(
+                    lyricsMeasurable.maxIntrinsicWidth(constraints.maxHeight),
+                    queueMeasurable.maxIntrinsicWidth(constraints.maxHeight)
                 )
-                PaneSwitchPill(
-                    label = stringResource(R.string.tab_queue),
-                    selected = showQueue,
-                    onClick = { onSelectQueue(true) }
+                val minTabWidth = (constraints.minWidth / 2).coerceAtMost(maxAllowedTabWidth)
+                val pillWidth = intrinsicWidth.coerceIn(minTabWidth, maxAllowedTabWidth)
+                val tabConstraints = Constraints(
+                    minWidth = pillWidth,
+                    maxWidth = pillWidth,
+                    minHeight = 0,
+                    maxHeight = constraints.maxHeight
                 )
+                val lyricsPlaceable = lyricsMeasurable.measure(tabConstraints)
+                val queuePlaceable = queueMeasurable.measure(tabConstraints)
+                val pillHeight = maxOf(lyricsPlaceable.height, queuePlaceable.height)
+                val indicatorPlaceable = measurables[0].measure(
+                    Constraints.fixed(pillWidth, pillHeight)
+                )
+                val totalWidth = pillWidth * 2 + gapPx
+
+                layout(totalWidth, pillHeight) {
+                    val progress = pageProgressProvider().coerceIn(0f, 1f)
+                    val indicatorX = (progress * (pillWidth + gapPx)).roundToInt()
+                    indicatorPlaceable.placeRelative(indicatorX, 0)
+                    lyricsPlaceable.placeRelative(0, (pillHeight - lyricsPlaceable.height) / 2)
+                    queuePlaceable.placeRelative(
+                        pillWidth + gapPx,
+                        (pillHeight - queuePlaceable.height) / 2
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PaneSwitchPill(
+private fun PaneSwitchLabel(
     label: String,
     selected: Boolean,
+    selectionFractionProvider: () -> Float,
     onClick: () -> Unit
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.9f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "PaneSwitchPillContainerColor"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "PaneSwitchPillBorderColor"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "PaneSwitchPillContentColor"
-    )
+    val selectedColor = MaterialTheme.colorScheme.onSurface
+    val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
 
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .drawBehind { drawRect(containerColor) }
-            .border(width = 1.dp, color = borderColor, shape = CircleShape)
             .selectable(
                 selected = selected,
                 role = Role.Tab,
@@ -311,11 +364,14 @@ private fun PaneSwitchPill(
             .padding(horizontal = 20.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
+        BasicText(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = contentColor
+            style = labelStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = ColorProducer {
+                lerp(unselectedColor, selectedColor, selectionFractionProvider().coerceIn(0f, 1f))
+            }
         )
     }
 }
