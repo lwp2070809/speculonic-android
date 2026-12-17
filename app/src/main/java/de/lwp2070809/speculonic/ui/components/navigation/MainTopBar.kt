@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
@@ -37,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 
 private const val CLOUD_DONE_HIGHLIGHT_MS = 5000L
 private const val WIFI_HIGHLIGHT_MS = 3000L
+private val DetailTopCapShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -214,14 +215,12 @@ private fun DualPaneTopBar(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.background
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                )
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .height(64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -271,39 +270,49 @@ private fun DualPaneTopBar(
                 }
             }
 
-            VerticalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-
-            // 右侧半区：对齐 DetailPane
-            Row(
+            // 右侧半区：对齐 DetailPane 圆角卡片顶帽（surfaceContainerLow）
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
             ) {
-                val detailTitle = when {
-                    activeDetailRoute == null -> ""
-                    activeDetailRoute.isDefaultTopBar -> activeDetailRoute.defaultTitleRes?.let { stringResource(it) } ?: ""
-                    else -> topBarState.title
-                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    shape = DetailTopCapShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val detailTitle = when {
+                            activeDetailRoute == null -> ""
+                            activeDetailRoute.isDefaultTopBar -> activeDetailRoute.defaultTitleRes?.let { stringResource(it) } ?: ""
+                            else -> topBarState.title
+                        }
 
-                Text(
-                    text = detailTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                        Text(
+                            text = detailTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
 
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (activeDetailRoute != null && !activeDetailRoute.isDefaultTopBar) {
-                            topBarState.actions(this)
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (activeDetailRoute != null && !activeDetailRoute.isDefaultTopBar) {
+                                    topBarState.actions(this)
+                                }
+                            }
                         }
                     }
                 }

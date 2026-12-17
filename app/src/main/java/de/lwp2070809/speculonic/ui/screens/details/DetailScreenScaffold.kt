@@ -1,7 +1,6 @@
 package de.lwp2070809.speculonic.ui.screens.details
 
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,9 +44,7 @@ fun DetailScreenScaffold(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = { if (isEffectivelyOnline) onRefresh() else context.showOfflineRefreshToast() },
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+        modifier = Modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {

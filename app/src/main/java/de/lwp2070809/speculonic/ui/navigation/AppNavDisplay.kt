@@ -14,16 +14,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
@@ -53,11 +59,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.NavMetadataKey
+import androidx.navigation3.runtime.contains
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.metadata
 import androidx.navigation3.ui.NavDisplay
 import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.components.showOfflineRefreshToast
+import de.lwp2070809.speculonic.ui.composition.LocalDetailContainerColor
 import de.lwp2070809.speculonic.ui.composition.LocalDownloadController
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
 import de.lwp2070809.speculonic.util.LogManager
@@ -195,47 +205,46 @@ fun AppNavDisplay(
             SettingsScreen(onNavigate = { navigator.navigate(it) })
         }
 
-        val detailMetadata = ListDetailSceneStrategy.detailPane()
-        entry<AppRoute.SettingsServer>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsServer>(metadata = DetailPaneMetadata) {
             ServerSettings(viewModel = serverSyncViewModel, topBarState = topBarState, isEffectivelyOnline = isEffectivelyOnline)
         }
-        entry<AppRoute.SettingsPlayback>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsPlayback>(metadata = DetailPaneMetadata) {
             PlaybackSettings(viewModel = hiltViewModel<PlaybackBluetoothViewModel>(), topBarState = topBarState)
         }
-        entry<AppRoute.SettingsAppearance>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsAppearance>(metadata = DetailPaneMetadata) {
             AppearanceSettings(viewModel = hiltViewModel<GeneralSettingsViewModel>(), topBarState = topBarState)
         }
-        entry<AppRoute.StorageCacheSettings>(metadata = detailMetadata) {
+        entry<AppRoute.StorageCacheSettings>(metadata = DetailPaneMetadata) {
             StorageCacheSettings(
                 viewModel = hiltViewModel<StorageCacheViewModel>(),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline
             )
         }
-        entry<AppRoute.DownloadManager>(metadata = detailMetadata) {
+        entry<AppRoute.DownloadManager>(metadata = DetailPaneMetadata) {
             DownloadManagerScreen(
                 isVisible = downloadPageVisible,
                 topBarState = topBarState,
                 viewModel = hiltViewModel<DownloadManagerViewModel>()
             )
         }
-        entry<AppRoute.SettingsNetwork>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsNetwork>(metadata = DetailPaneMetadata) {
             NetworkSettings(viewModel = hiltViewModel<GeneralSettingsViewModel>(), topBarState = topBarState)
         }
-        entry<AppRoute.SettingsAdvanced>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsAdvanced>(metadata = DetailPaneMetadata) {
             AdvancedSettings(viewModel = hiltViewModel<GeneralSettingsViewModel>(), topBarState = topBarState)
         }
-        entry<AppRoute.SettingsBluetooth>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsBluetooth>(metadata = DetailPaneMetadata) {
             BluetoothSettings(viewModel = hiltViewModel<PlaybackBluetoothViewModel>(), topBarState = topBarState)
         }
-        entry<AppRoute.SettingsAbout>(metadata = detailMetadata) {
+        entry<AppRoute.SettingsAbout>(metadata = DetailPaneMetadata) {
             AboutSettings(
                 viewModel = hiltViewModel<GeneralSettingsViewModel>(),
                 topBarState = topBarState,
                 isEffectivelyOnline = isEffectivelyOnline
             )
         }
-        entry<AppRoute.AlbumDetail>(metadata = detailMetadata) { route ->
+        entry<AppRoute.AlbumDetail>(metadata = DetailPaneMetadata) { route ->
             AlbumDetailScreen(
                 viewModel = hiltViewModel<AlbumDetailViewModel, AlbumDetailViewModel.Factory>(
                     key = "album_${route.albumId}",
@@ -247,7 +256,7 @@ fun AppNavDisplay(
                 onBackClick = { navigator.goBack() }
             )
         }
-        entry<AppRoute.ArtistDetail>(metadata = detailMetadata) { route ->
+        entry<AppRoute.ArtistDetail>(metadata = DetailPaneMetadata) { route ->
             ArtistDetailScreen(
                 viewModel = hiltViewModel<ArtistDetailViewModel, ArtistDetailViewModel.Factory>(
                     key = "artist_${route.artistId}",
@@ -259,7 +268,7 @@ fun AppNavDisplay(
                 onBackClick = { navigator.goBack() }
             )
         }
-        entry<AppRoute.PlaylistDetail>(metadata = detailMetadata) { route ->
+        entry<AppRoute.PlaylistDetail>(metadata = DetailPaneMetadata) { route ->
             PlaylistDetailScreen(
                 viewModel = hiltViewModel<PlaylistDetailViewModel, PlaylistDetailViewModel.Factory>(
                     key = "playlist_${route.playlistId}",
@@ -345,13 +354,49 @@ private fun listPaneMetadata(
     icon: @Composable () -> Unit
 ) = ListDetailSceneStrategy.listPane(
     detailPlaceholder = {
-        PanePlaceholder(
-            icon = icon,
-            title = stringResource(titleRes),
-            subtitle = stringResource(subtitleRes)
-        )
+        DualPaneDetailCard {
+            PanePlaceholder(
+                icon = icon,
+                title = stringResource(titleRes),
+                subtitle = stringResource(subtitleRes)
+            )
+        }
     }
 )
+
+private object DualPaneDetailKey : NavMetadataKey<Boolean>
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private val DetailPaneMetadata = ListDetailSceneStrategy.detailPane() + metadata {
+    put(DualPaneDetailKey, true)
+}
+
+@Composable
+private fun DualPaneDetailCard(
+    contentModifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+            .padding(start = 16.dp, end = 16.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(contentModifier),
+            color = containerColor
+        ) {
+            CompositionLocalProvider(LocalDetailContainerColor provides containerColor) {
+                content()
+            }
+        }
+    }
+}
 
 @Composable
 private fun PanePlaceholder(
@@ -362,7 +407,6 @@ private fun PanePlaceholder(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -420,13 +464,21 @@ internal class ClickBlockerNavEntryDecorator<T : Any> : NavEntryDecorator<T>(
         } else {
             Modifier
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .then(blockerModifier)
-        ) {
-            entry.Content()
+        val isDualPane = LocalIsDualPane.current
+        val isDetailPane = entry.metadata.contains(DualPaneDetailKey)
+        if (isDualPane && isDetailPane) {
+            DualPaneDetailCard(contentModifier = blockerModifier) {
+                entry.Content()
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .then(blockerModifier)
+            ) {
+                entry.Content()
+            }
         }
     }
 )

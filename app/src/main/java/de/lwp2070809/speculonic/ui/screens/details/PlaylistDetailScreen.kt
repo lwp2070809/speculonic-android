@@ -1,7 +1,6 @@
 package de.lwp2070809.speculonic.ui.screens.details
 
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -183,9 +182,7 @@ fun PlaylistDetailScreen(
         customState = terminalStatusState
     ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 16.dp + LocalMiniPlayerBottomInset.current)
         ) {
             item(key = "playlist_header", contentType = "header") {

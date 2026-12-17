@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,6 +83,7 @@ fun PlaybackSettings(viewModel: PlaybackBluetoothViewModel, topBarState: TopBarS
 
         if (uiState.transcodeIncompatibleFormats) {
             ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 supportingContent = { Text(formatTranscodeLabel(uiState.targetTranscodeFormat)) },
                 modifier = Modifier.clickable { showFormatDialog = true }
             ) { Text(stringResource(R.string.target_transcode_format)) }

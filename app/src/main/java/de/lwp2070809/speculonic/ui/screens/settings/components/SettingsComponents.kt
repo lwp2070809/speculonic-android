@@ -1,6 +1,5 @@
 package de.lwp2070809.speculonic.ui.screens.settings.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +16,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import de.lwp2070809.speculonic.ui.components.BindTopBar
 import de.lwp2070809.speculonic.ui.components.TopBarState
@@ -48,7 +49,6 @@ fun SettingsPageColumn(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
             .padding(start = horizontalPadding, end = horizontalPadding, top = topPadding, bottom = bottomPadding),
         content = content
@@ -90,6 +90,7 @@ fun SettingsSwitchItem(
         .then(if (!enabled) Modifier.alpha(0.38f) else Modifier)
     ListItem(
         modifier = itemModifier,
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         supportingContent = description?.let { { Text(it) } },
         trailingContent = {
             Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)

@@ -97,6 +97,7 @@ import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.ui.components.TopBarState
 import de.lwp2070809.speculonic.ui.composition.LocalIsDualPane
 import de.lwp2070809.speculonic.ui.composition.LocalMiniPlayerBottomInset
+import de.lwp2070809.speculonic.ui.composition.detailPaneContainerColor
 import de.lwp2070809.speculonic.ui.screens.settings.components.BindSettingsTopBar
 import de.lwp2070809.speculonic.ui.screens.settings.components.SettingsDropdown
 import de.lwp2070809.speculonic.util.LogLevel
@@ -123,7 +124,8 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
     val navEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val canShowInlineThirdPane = isDualPane && maxWidth >= 640.dp
+        // 扣除外层 DualPaneDetailCard 左右各 16.dp 留白，保持与原先相同的双栏窗口宽度阈值
+        val canShowInlineThirdPane = isDualPane && maxWidth >= 608.dp
         val isInlineLogOpen = canShowInlineThirdPane && showLogViewer
 
         // 仅在内嵌展示第三栏日志面板时拦截预测性返回，避免与降级弹窗返回键冲突
@@ -142,7 +144,6 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
                         else Modifier.fillMaxWidth()
                     )
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.background)
                     .verticalScroll(rememberScrollState())
                     .padding(
                         start = SettingsConstants.PAGE_PADDING,
@@ -174,6 +175,7 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
                 LogViewerPane(
                     currentLogLevel = uiState.logLevel,
                     onClose = { showLogViewer = false },
+                    containerColor = detailPaneContainerColor(),
                     filterLevel = filterLevel,
                     onFilterLevelChange = { filterLevel = it },
                     filterTag = filterTag,
@@ -218,6 +220,7 @@ fun LogViewerPane(
     currentLogLevel: LogLevel,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     // 仅在全屏 Dialog 模式下避让系统栏；大屏三栏内嵌与居中卡片弹窗不应重复叠加状态栏边距
     applySystemBarInsets: Boolean = false,
     applyMiniPlayerBottomInset: Boolean = !applySystemBarInsets,
@@ -292,7 +295,7 @@ fun LogViewerPane(
 
     Surface(
         modifier = modifier,
-        color = if (isKaguya) Color.Transparent else MaterialTheme.colorScheme.surface
+        color = if (isKaguya) Color.Transparent else containerColor
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (isKaguya && wallpaperRes != null) {

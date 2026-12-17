@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,7 @@ fun AboutSettings(
     SettingsPageColumn {
         val isGithubUpdateEnabled = BuildConfig.FLAVOR == "github" && BuildConfig.UPDATE_CHECK_ENABLED
         ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             supportingContent = { Text(versionName) },
             trailingContent = if (isGithubUpdateEnabled) {
                 {
@@ -94,10 +97,14 @@ fun AboutSettings(
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
         }
 
-        ListItem(supportingContent = { Text("AGPL-3.0") }) { Text(stringResource(R.string.license)) }
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            supportingContent = { Text("AGPL-3.0") }
+        ) { Text(stringResource(R.string.license)) }
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
         ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             supportingContent = { Text("https://github.com/lwp2070809/speculonic-android") },
             modifier = Modifier.clickable {
                 try {

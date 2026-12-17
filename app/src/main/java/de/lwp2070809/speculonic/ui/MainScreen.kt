@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -346,50 +345,39 @@ private fun MainContent(
                         visible = showSearch,
                         isDualPane = isDualPane,
                         onClose = { showSearch = false },
-                        modifier = if (isDualPane) Modifier.width(listPaneWidth + 1.dp).fillMaxHeight() else Modifier.fillMaxSize()
+                        modifier = if (isDualPane) Modifier.width(listPaneWidth).fillMaxHeight() else Modifier.fillMaxSize()
                     ) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            val searchPaneModifier = if (isDualPane) {
-                                Modifier.width(listPaneWidth).fillMaxHeight()
-                            } else {
-                                Modifier.fillMaxSize()
-                            }
-                            Surface(
-                                modifier = searchPaneModifier.pointerInput(Unit) { detectTapGestures { } },
-                                color = MaterialTheme.colorScheme.background
-                            ) {
-                                SearchScreen(
-                                    viewModel = hiltViewModel<SearchViewModel>(key = "search_${serverUrl ?: ""}"),
-                                    isEffectivelyOnline = isEffectivelyOnline,
-                                    isStreamingAllowed = isStreamingAllowed,
-                                    onAlbumClick = { albumId ->
-                                        navigator.navigate(AppRoute.AlbumDetail(albumId))
-                                        if (!isDualPane) {
-                                            showSearch = false
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) { detectTapGestures { } },
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            SearchScreen(
+                                viewModel = hiltViewModel<SearchViewModel>(key = "search_${serverUrl ?: ""}"),
+                                isEffectivelyOnline = isEffectivelyOnline,
+                                isStreamingAllowed = isStreamingAllowed,
+                                onAlbumClick = { albumId ->
+                                    navigator.navigate(AppRoute.AlbumDetail(albumId))
+                                    if (!isDualPane) {
+                                        showSearch = false
+                                    }
+                                },
+                                onArtistClick = { artistId ->
+                                    navigator.navigate(AppRoute.ArtistDetail(artistId))
+                                    if (!isDualPane) {
+                                        showSearch = false
+                                    }
+                                },
+                                onSongClick = { song ->
+                                    if (isDualPane) {
+                                        song.albumId?.takeIf { it.isNotBlank() }?.let { albumId ->
+                                            navigator.navigate(AppRoute.AlbumDetail(albumId))
                                         }
-                                    },
-                                    onArtistClick = { artistId ->
-                                        navigator.navigate(AppRoute.ArtistDetail(artistId))
-                                        if (!isDualPane) {
-                                            showSearch = false
-                                        }
-                                    },
-                                    onSongClick = { song ->
-                                        if (isDualPane) {
-                                            song.albumId?.takeIf { it.isNotBlank() }?.let { albumId ->
-                                                navigator.navigate(AppRoute.AlbumDetail(albumId))
-                                            }
-                                        }
-                                    },
-                                    onClose = { showSearch = false }
-                                )
-                            }
-                            if (isDualPane) {
-                                androidx.compose.material3.VerticalDivider(
-                                    modifier = Modifier.width(1.dp).fillMaxHeight(),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                )
-                            }
+                                    }
+                                },
+                                onClose = { showSearch = false }
+                            )
                         }
                     }
 

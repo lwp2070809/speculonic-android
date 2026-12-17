@@ -1,7 +1,11 @@
 package de.lwp2070809.speculonic.ui.composition
 
 import android.content.Context
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
@@ -55,3 +59,12 @@ val LocalNavigator = staticCompositionLocalOf<Navigator?> { null }
 val LocalIsDualPane = staticCompositionLocalOf { false }
 
 val LocalMiniPlayerBottomInset = staticCompositionLocalOf<Dp> { 0.dp }
+
+val LocalDetailContainerColor = staticCompositionLocalOf { Color.Unspecified }
+
+@Composable
+@ReadOnlyComposable
+fun detailPaneContainerColor(): Color {
+    val provided = LocalDetailContainerColor.current
+    return if (provided != Color.Unspecified) provided else MaterialTheme.colorScheme.background
+}
