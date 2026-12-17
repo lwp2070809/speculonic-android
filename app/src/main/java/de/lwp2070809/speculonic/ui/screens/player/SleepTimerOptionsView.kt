@@ -116,15 +116,9 @@ fun SleepTimerOptionsView(
     }
 
     if (isTimeDialogVisible) {
-        val initialMinutes = remember(isTimeDialogVisible) {
-            if (isTimerRunning && currentMode == SleepTimerMode.TIME && remainingMillis > 0) {
-                ((remainingMillis + 59999L) / 60000L).toInt()
-            } else {
-                lastMinutes.coerceAtLeast(1)
-            }
-        }
-        val initialHours = remember(initialMinutes) { (initialMinutes / 60).coerceIn(0, 23) }
-        val initialMinutesOnly = remember(initialMinutes) { (initialMinutes % 60).coerceIn(0, 59) }
+        val initialMinutes = lastMinutes.coerceIn(1, MAX_SLEEP_TIMER_MINUTES)
+        val initialHours = (initialMinutes / 60).coerceIn(0, 23)
+        val initialMinutesOnly = (initialMinutes % 60).coerceIn(0, 59)
 
         SleepTimerTimePickerDialog(
             initialHours = initialHours,
@@ -138,13 +132,7 @@ fun SleepTimerOptionsView(
     }
 
     if (isSongsDialogVisible) {
-        val initialCount = remember(isSongsDialogVisible) {
-            if (isTimerRunning && currentMode == SleepTimerMode.SONG_COUNT && songsRemaining > 0) {
-                songsRemaining.coerceIn(1, 100)
-            } else {
-                lastSongCount.coerceIn(1, 100)
-            }
-        }
+        val initialCount = lastSongCount.coerceIn(1, 100)
 
         SleepTimerSongsPickerDialog(
             initialSongCount = initialCount,
@@ -156,6 +144,8 @@ fun SleepTimerOptionsView(
         )
     }
 }
+
+private const val MAX_SLEEP_TIMER_MINUTES = 23 * 60 + 59
 
 @Composable
 private fun SleepTimerOptionRow(
