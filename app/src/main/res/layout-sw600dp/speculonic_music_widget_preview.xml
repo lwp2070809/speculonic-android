@@ -6,12 +6,12 @@
     android:background="@drawable/widget_preview_card_bg"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="6dp">
 
     <FrameLayout
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="84dp"
+        android:layout_height="84dp"
         android:background="@drawable/widget_preview_cover_bg">
 
         <ImageView

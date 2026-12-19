@@ -494,12 +494,8 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     )
 
     private fun resolveLayoutSpec(size: DpSize, isTablet: Boolean): WidgetLayoutSpec = when {
-        // 手机端固定使用单行横条布局，防止单行网格高度接近 96dp 时误入双层布局导致播控按钮被挤出
-        !isTablet -> if (size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp) {
-            PHONE_EXPANDED_SPEC
-        } else {
-            PHONE_COMPACT_SPEC
-        }
+        // 手机端固定使用单行横条布局；按单行网格高度分档放大封面与控件，减少上下空白
+        !isTablet -> resolvePhoneLayoutSpec(size)
         size.height >= TABLET_ROW_MIN_HEIGHT_DP.dp -> when {
             size.width >= WIDE_LAYOUT_MIN_WIDTH_DP.dp -> TABLET_WIDE_SPEC
             size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> TWO_TIER_EXPANDED_SPEC
@@ -510,32 +506,52 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         else -> PHONE_COMPACT_SPEC
     }
 
+    private fun resolvePhoneLayoutSpec(size: DpSize): WidgetLayoutSpec = when {
+        size.height >= TABLET_ROW_MIN_HEIGHT_DP.dp -> when {
+            size.width >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_TALL_ROW_WIDE_SPEC
+            size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_TALL_ROW_EXPANDED_SPEC
+            else -> PHONE_TALL_ROW_COMPACT_SPEC
+        }
+        size.height >= PHONE_MID_ROW_MIN_HEIGHT_DP.dp -> when {
+            size.width >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_MID_ROW_WIDE_SPEC
+            size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_MID_ROW_EXPANDED_SPEC
+            else -> PHONE_COMPACT_SPEC
+        }
+        size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_EXPANDED_SPEC
+        else -> PHONE_COMPACT_SPEC
+    }
+
     companion object {
         private const val TABLET_SMALLEST_WIDTH_DP = 600
         private const val EXPANDED_LAYOUT_MIN_WIDTH_DP = 270
+        private const val PHONE_WIDE_LAYOUT_MIN_WIDTH_DP = 340
+        private const val PHONE_MID_ROW_MIN_HEIGHT_DP = 80
         private const val TABLET_ROW_MIN_HEIGHT_DP = 96
         private const val WIDE_LAYOUT_MIN_WIDTH_DP = 400
 
         val RESPONSIVE_BUCKETS = setOf(
             DpSize(180.dp, 56.dp),
             DpSize(270.dp, 56.dp),
+            DpSize(270.dp, 80.dp),
+            DpSize(340.dp, 80.dp),
             DpSize(180.dp, 96.dp),
             DpSize(270.dp, 96.dp),
+            DpSize(340.dp, 96.dp),
             DpSize(400.dp, 96.dp)
         )
 
         private val PHONE_COMPACT_SPEC = WidgetLayoutSpec(
             mode = WidgetLayoutMode.HORIZONTAL_BAR,
             horizontalPaddingDp = 8,
-            verticalPaddingDp = 6,
-            coverSizeDp = 44,
-            coverCornerRadiusDp = 8,
-            coverGapDp = 8,
+            verticalPaddingDp = 4,
+            coverSizeDp = 48,
+            coverCornerRadiusDp = 10,
+            coverGapDp = 6,
             titleSizeSp = 14,
             subtitleSizeSp = 12,
-            buttonSizeDp = 36,
+            buttonSizeDp = 34,
             playButtonSizeDp = 36,
-            iconPaddingDp = 6,
+            iconPaddingDp = 5,
             buttonSpacingDp = 2,
             showPrevious = false,
             includeAlbumInSubtitle = false
@@ -544,9 +560,9 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         private val PHONE_EXPANDED_SPEC = WidgetLayoutSpec(
             mode = WidgetLayoutMode.HORIZONTAL_BAR,
             horizontalPaddingDp = 10,
-            verticalPaddingDp = 6,
-            coverSizeDp = 44,
-            coverCornerRadiusDp = 8,
+            verticalPaddingDp = 4,
+            coverSizeDp = 48,
+            coverCornerRadiusDp = 10,
             coverGapDp = 8,
             titleSizeSp = 14,
             subtitleSizeSp = 12,
@@ -558,35 +574,120 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             includeAlbumInSubtitle = true
         )
 
-        private val TWO_TIER_COMPACT_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.TWO_TIER_COMPACT,
-            horizontalPaddingDp = 10,
-            verticalPaddingDp = 8,
-            coverSizeDp = 60,
-            coverCornerRadiusDp = 12,
-            coverGapDp = 10,
+        private val PHONE_MID_ROW_EXPANDED_SPEC = WidgetLayoutSpec(
+            mode = WidgetLayoutMode.HORIZONTAL_BAR,
+            horizontalPaddingDp = 8,
+            verticalPaddingDp = 6,
+            coverSizeDp = 64,
+            coverCornerRadiusDp = 14,
+            coverGapDp = 8,
             titleSizeSp = 14,
             subtitleSizeSp = 12,
             buttonSizeDp = 34,
-            playButtonSizeDp = 34,
+            playButtonSizeDp = 36,
             iconPaddingDp = 5,
-            buttonSpacingDp = 6,
+            buttonSpacingDp = 2,
+            showPrevious = true,
+            includeAlbumInSubtitle = true
+        )
+
+        private val PHONE_MID_ROW_WIDE_SPEC = WidgetLayoutSpec(
+            mode = WidgetLayoutMode.HORIZONTAL_BAR,
+            horizontalPaddingDp = 10,
+            verticalPaddingDp = 6,
+            coverSizeDp = 64,
+            coverCornerRadiusDp = 16,
+            coverGapDp = 10,
+            titleSizeSp = 15,
+            subtitleSizeSp = 12,
+            buttonSizeDp = 36,
+            playButtonSizeDp = 40,
+            iconPaddingDp = 6,
+            buttonSpacingDp = 4,
+            showPrevious = true,
+            includeAlbumInSubtitle = true
+        )
+
+        private val PHONE_TALL_ROW_COMPACT_SPEC = WidgetLayoutSpec(
+            mode = WidgetLayoutMode.HORIZONTAL_BAR,
+            horizontalPaddingDp = 8,
+            verticalPaddingDp = 6,
+            coverSizeDp = 64,
+            coverCornerRadiusDp = 16,
+            coverGapDp = 6,
+            titleSizeSp = 14,
+            subtitleSizeSp = 12,
+            buttonSizeDp = 34,
+            playButtonSizeDp = 36,
+            iconPaddingDp = 5,
+            buttonSpacingDp = 2,
+            showPrevious = false,
+            includeAlbumInSubtitle = false
+        )
+
+        private val PHONE_TALL_ROW_EXPANDED_SPEC = WidgetLayoutSpec(
+            mode = WidgetLayoutMode.HORIZONTAL_BAR,
+            horizontalPaddingDp = 8,
+            verticalPaddingDp = 6,
+            coverSizeDp = 72,
+            coverCornerRadiusDp = 16,
+            coverGapDp = 8,
+            titleSizeSp = 15,
+            subtitleSizeSp = 12,
+            buttonSizeDp = 34,
+            playButtonSizeDp = 36,
+            iconPaddingDp = 5,
+            buttonSpacingDp = 2,
+            showPrevious = true,
+            includeAlbumInSubtitle = true
+        )
+
+        private val PHONE_TALL_ROW_WIDE_SPEC = WidgetLayoutSpec(
+            mode = WidgetLayoutMode.HORIZONTAL_BAR,
+            horizontalPaddingDp = 10,
+            verticalPaddingDp = 6,
+            coverSizeDp = 76,
+            coverCornerRadiusDp = 18,
+            coverGapDp = 10,
+            titleSizeSp = 16,
+            subtitleSizeSp = 13,
+            buttonSizeDp = 38,
+            playButtonSizeDp = 42,
+            iconPaddingDp = 6,
+            buttonSpacingDp = 4,
+            showPrevious = true,
+            includeAlbumInSubtitle = true
+        )
+
+        private val TWO_TIER_COMPACT_SPEC = WidgetLayoutSpec(
+            mode = WidgetLayoutMode.TWO_TIER_COMPACT,
+            horizontalPaddingDp = 10,
+            verticalPaddingDp = 6,
+            coverSizeDp = 88,
+            coverCornerRadiusDp = 18,
+            coverGapDp = 10,
+            titleSizeSp = 15,
+            subtitleSizeSp = 12,
+            buttonSizeDp = 36,
+            playButtonSizeDp = 38,
+            iconPaddingDp = 6,
+            buttonSpacingDp = 8,
             showPrevious = false,
             includeAlbumInSubtitle = false
         )
 
         private val TWO_TIER_EXPANDED_SPEC = WidgetLayoutSpec(
             mode = WidgetLayoutMode.TWO_TIER_COMPACT,
-            horizontalPaddingDp = 12,
-            verticalPaddingDp = 8,
-            coverSizeDp = 72,
-            coverCornerRadiusDp = 12,
+            horizontalPaddingDp = 10,
+            verticalPaddingDp = 6,
+            coverSizeDp = 84,
+            coverCornerRadiusDp = 18,
             coverGapDp = 12,
-            titleSizeSp = 14,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 34,
-            playButtonSizeDp = 36,
-            iconPaddingDp = 5,
+            titleSizeSp = 15,
+            subtitleSizeSp = 13,
+            buttonSizeDp = 36,
+            playButtonSizeDp = 40,
+            iconPaddingDp = 6,
             buttonSpacingDp = 8,
             showPrevious = true,
             includeAlbumInSubtitle = true
@@ -594,17 +695,17 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
         private val TABLET_WIDE_SPEC = WidgetLayoutSpec(
             mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 16,
-            verticalPaddingDp = 10,
-            coverSizeDp = 76,
-            coverCornerRadiusDp = 14,
+            horizontalPaddingDp = 12,
+            verticalPaddingDp = 6,
+            coverSizeDp = 86,
+            coverCornerRadiusDp = 18,
             coverGapDp = 14,
-            titleSizeSp = 16,
-            subtitleSizeSp = 13,
-            buttonSizeDp = 42,
-            playButtonSizeDp = 44,
+            titleSizeSp = 17,
+            subtitleSizeSp = 14,
+            buttonSizeDp = 44,
+            playButtonSizeDp = 48,
             iconPaddingDp = 7,
-            buttonSpacingDp = 6,
+            buttonSpacingDp = 8,
             showPrevious = true,
             includeAlbumInSubtitle = true
         )
