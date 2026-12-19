@@ -379,6 +379,7 @@
     <string name="content_description_copy_all">Copy All</string>
     <string name="exporting_historical_cache">Exporting historical cache (%1$d/%2$d): %3$s</string>
     <string name="export_failed">Export failed: %1$s</string>
+    <string name="export_audio_checksum_mismatch">Audio integrity check failed</string>
     <string name="saf_name_conflict">Name conflict in the destination folder: %1$s</string>
     <string name="transcode_incompatible_formats">Server Transcoding (Experimental)</string>
     <string name="transcode_incompatible_formats_description">Convert unsupported formats such as APE and WV on the server. Enabling this breaks the app’s 1:1 bit-perfect mirror design.</string>

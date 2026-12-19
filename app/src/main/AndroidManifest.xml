@@ -100,7 +100,7 @@
         <activity
             android:name=".ui.widget.SpeculonicWidgetConfigureActivity"
             android:exported="true"
-            android:theme="@style/Theme.Speculonic">
+            android:theme="@style/Theme.Speculonic.WidgetConfigure">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>

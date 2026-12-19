@@ -134,8 +134,8 @@ class CacheManager @Inject constructor(
 
     suspend fun acquireDownloadCache(): Cache = mutex.withLock { getDownloadCacheLocked() }
 
-    internal suspend fun <T> withDownloadResources(block: (Cache, Cache, DatabaseProvider) -> T): T = mutex.withLock {
-        block(getDownloadCacheLocked(), getPlaybackCacheLocked(), getDatabaseProviderLocked())
+    internal suspend fun <T> withDownloadResources(block: (Cache, DatabaseProvider) -> T): T = mutex.withLock {
+        block(getDownloadCacheLocked(), getDatabaseProviderLocked())
     }
 
     suspend fun executeWithCacheReleaseLock(preservePlayback: Boolean = true, block: () -> Unit) {

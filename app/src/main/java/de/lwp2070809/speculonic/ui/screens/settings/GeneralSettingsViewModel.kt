@@ -42,6 +42,7 @@ data class GeneralSettingsUiState(
     val autoOfflineOnMetered: Boolean = false,
     val showOfflineToast: Boolean = true,
     val logLevel: LogLevel = LogLevel.INFO,
+    val kaguyaEasterEggEnabled: Boolean = false,
     val updateCheckInterval: UpdateCheckInterval = UpdateCheckInterval.DISABLED,
     val isCheckingUpdate: Boolean = false,
     val manualUpdateResult: UpdateManager.UpdateResult.UpdateAvailable? = null
@@ -66,11 +67,18 @@ class GeneralSettingsViewModel @Inject constructor(
         combine(
             preferencesManager.mobilePlayAllowed,
             preferencesManager.logLevel,
+            preferencesManager.kaguyaEasterEggEnabled,
             preferencesManager.themeMode,
             preferencesManager.colorMode
-        ) { mobile, log, theme, color ->
+        ) { mobile, log, kaguya, theme, color ->
             _uiState.update {
-                it.copy(mobilePlayAllowed = mobile, logLevel = log, themeMode = theme, colorMode = color)
+                it.copy(
+                    mobilePlayAllowed = mobile,
+                    logLevel = log,
+                    kaguyaEasterEggEnabled = kaguya,
+                    themeMode = theme,
+                    colorMode = color
+                )
             }
         }.launchIn(viewModelScope)
         combine(
@@ -134,8 +142,8 @@ class GeneralSettingsViewModel @Inject constructor(
 
     fun updateShowOfflineToast(show: Boolean) = launchSave { preferencesManager.saveShowOfflineToast(show) }
 
-    fun updateLogLevel(level: LogLevel) = launchSave {
-        preferencesManager.saveLogLevel(level)
+    fun updateLogConfig(level: LogLevel, kaguyaEasterEggEnabled: Boolean) = launchSave {
+        preferencesManager.saveLogConfig(level, kaguyaEasterEggEnabled)
         LogManager.setMinLevel(level)
     }
 

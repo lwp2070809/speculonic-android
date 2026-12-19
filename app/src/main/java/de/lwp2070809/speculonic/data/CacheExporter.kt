@@ -34,12 +34,16 @@ import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.Arrays
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
 internal class MissingPrivateAudioException : IOException("私有源文件不存在")
+
+internal class AudioChecksumMismatchException(message: String) : IOException(message)
 
 @OptIn(UnstableApi::class)
 @Singleton
@@ -131,12 +135,16 @@ class CacheExporter @Inject constructor(
         return if (len > 0) len else cachedSpans.sumOf { it.length }
     }
 
+    private fun expectedRawMd5(song: Song): String? =
+        if (song.isTranscoded) null else song.md5?.takeIf(MD5_HEX_REGEX::matches)
+
     private fun streamCacheToOutput(
         cache: androidx.media3.datasource.cache.Cache,
         songId: String,
         contentLength: Long,
-        outputStream: java.io.OutputStream
-    ) {
+        outputStream: OutputStream,
+        computeMd5: Boolean = false
+    ): String? {
         val cacheOnlyDataSource = CacheDataSource(
             cache,
             null,
@@ -152,9 +160,25 @@ class CacheExporter @Inject constructor(
             .setKey(songId)
             .build()
 
-        DataSourceInputStream(cacheOnlyDataSource, dataSpec).use { input ->
-            if (input.copyTo(outputStream) != contentLength) throw IOException("Incomplete cached audio")
+        return DataSourceInputStream(cacheOnlyDataSource, dataSpec).use { input ->
+            copyAndComputeMd5(input, outputStream, contentLength, computeMd5)
         }
+    }
+
+    private suspend fun verifyMd5OrThrow(
+        songId: String,
+        expectedMd5: String?,
+        actualMd5: String?,
+        resolveLatestMd5: (suspend (String) -> String?)?
+    ) {
+        if (expectedMd5 == null) return
+        if (actualMd5.equals(expectedMd5, ignoreCase = true)) return
+        val latestMd5 = resolveLatestMd5?.invoke(songId)?.takeIf(MD5_HEX_REGEX::matches)
+        if (latestMd5 != null && actualMd5.equals(latestMd5, ignoreCase = true)) {
+            LogManager.i("CacheExporter: Verified audio for $songId against refreshed server MD5")
+            return
+        }
+        throw AudioChecksumMismatchException(context.getString(R.string.export_audio_checksum_mismatch))
     }
 
     private fun writeLyricsToSaf(
@@ -190,12 +214,18 @@ class CacheExporter @Inject constructor(
         song: Song,
         lyrics: String? = null,
         cacheDataSourceFactory: CacheDataSource.Factory,
-        targetTranscodeFormat: String? = null
+        targetTranscodeFormat: String? = null,
+        resolveLatestMd5: (suspend (String) -> String?)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val targetSafUriString = preferencesManager.cacheLocation.first().takeIf { it.isNotBlank() }
             ?: return@withContext Result.failure(IllegalStateException("SAF未配置"))
         val (cache, contentLength) = resolveCacheAndLength(cacheDataSourceFactory, song.id)
             .getOrElse { return@withContext Result.failure(it) }
+
+        val verificationResult = verifyCachedAudioBeforeSafWrite(song, cache, contentLength, resolveLatestMd5)
+        if (verificationResult.isFailure) {
+            return@withContext Result.failure(verificationResult.exceptionOrNull()!!)
+        }
 
         val outcome = streamAudioToSafTarget(
             song = song,
@@ -208,6 +238,39 @@ class CacheExporter @Inject constructor(
             writeOptionalSafLyrics(song.id, exported.rootDoc, exported.fileName, lyrics, exported.existingLrcUri)
             LogManager.i("CacheExporter: Bit-perfect export complete for ${song.id}")
             exported.docUri.toString()
+        }
+    }
+
+    private suspend fun verifyCachedAudioBeforeSafWrite(
+        song: Song,
+        cache: androidx.media3.datasource.cache.Cache,
+        contentLength: Long,
+        resolveLatestMd5: (suspend (String) -> String?)?
+    ): Result<Unit> {
+        return try {
+            val expectedMd5 = expectedRawMd5(song)
+            if (expectedMd5 == null) {
+                if (!cache.isCached(song.id, 0L, contentLength)) {
+                    Result.failure(IOException("Incomplete cached audio"))
+                } else {
+                    Result.success(Unit)
+                }
+            } else {
+                val actualMd5 = streamCacheToOutput(
+                    cache = cache,
+                    songId = song.id,
+                    contentLength = contentLength,
+                    outputStream = OutputStream.nullOutputStream(),
+                    computeMd5 = true
+                )
+                verifyMd5OrThrow(song.id, expectedMd5, actualMd5, resolveLatestMd5)
+                Result.success(Unit)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LogManager.e("CacheExporter: Pre-export cache verification failed for ${song.id}", e)
+            Result.failure(e)
         }
     }
 
@@ -289,6 +352,7 @@ class CacheExporter @Inject constructor(
         lyrics: String?,
         cacheDataSourceFactory: CacheDataSource.Factory,
         targetTranscodeFormat: String?,
+        resolveLatestMd5: (suspend (String) -> String?)? = null,
         register: suspend (String) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         val (cache, length) = resolveCacheAndLength(cacheDataSourceFactory, song.id)
@@ -303,7 +367,11 @@ class CacheExporter @Inject constructor(
                 File.createTempFile("export-", ".part", directory).also(activeStagingFiles::add)
             }
             staging = temporary
-            temporary.outputStream().use { streamCacheToOutput(cache, song.id, length, it) }
+            val expectedMd5 = expectedRawMd5(song)
+            val actualMd5 = temporary.outputStream().use {
+                streamCacheToOutput(cache, song.id, length, it, computeMd5 = expectedMd5 != null)
+            }
+            verifyMd5OrThrow(song.id, expectedMd5, actualMd5, resolveLatestMd5)
             val uri = publishPrivateExport(song.id, directory, temporary, target, lyrics, register)
             Result.success(uri)
         } catch (e: CancellationException) {
@@ -583,6 +651,20 @@ class CacheExporter @Inject constructor(
     companion object {
         private const val MAX_FILENAME_UTF8_BYTES = 255
         private const val STREAM_COMPARE_BUFFER_BYTES = 65_536
+        private val MD5_HEX_REGEX = Regex("[0-9a-fA-F]{32}")
+
+        internal fun copyAndComputeMd5(
+            input: InputStream,
+            output: OutputStream,
+            expectedLength: Long,
+            computeMd5: Boolean
+        ): String? {
+            val digest = if (computeMd5) MessageDigest.getInstance("MD5") else null
+            val source = if (digest != null) DigestInputStream(input, digest) else input
+            val copied = source.copyTo(output)
+            if (copied != expectedLength) throw IOException("Incomplete cached audio")
+            return digest?.digest()?.joinToString("") { "%02x".format(it) }
+        }
 
         internal fun streamsHaveIdenticalContent(first: InputStream, second: InputStream): Boolean {
             val firstBuf = ByteArray(STREAM_COMPARE_BUFFER_BYTES)

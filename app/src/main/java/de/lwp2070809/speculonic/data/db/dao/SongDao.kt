@@ -104,6 +104,9 @@ interface SongDao {
     @Query("UPDATE songs SET localUri = :localUri, isFullyCached = :isCached, isTranscoded = :isTranscoded WHERE id = :songId")
     suspend fun updateSongCacheStatus(songId: String, localUri: String?, isCached: Boolean, isTranscoded: Boolean): Int
 
+    @Query("UPDATE songs SET md5 = :md5 WHERE id = :songId")
+    suspend fun updateSongMd5(songId: String, md5: String): Int
+
     @Query(
         "UPDATE songs SET localUri = NULL, isFullyCached = 0, isTranscoded = 0 " +
             "WHERE id = :songId AND localUri IS :scannedUri AND isFullyCached = 1"

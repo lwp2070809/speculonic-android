@@ -2,6 +2,7 @@ package de.lwp2070809.speculonic.data.prefs
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -18,6 +19,7 @@ class GeneralSystemPrefsImpl(private val context: Context) : GeneralSystemPrefs 
 
     companion object {
         private val LOG_LEVEL = stringPreferencesKey("log_level")
+        private val KAGUYA_EASTER_EGG = booleanPreferencesKey("kaguya_easter_egg")
         private val THEME_MODE = stringPreferencesKey("theme_mode")
         private val COLOR_MODE = stringPreferencesKey("color_mode")
         private val PLAYER_BACKGROUND_MODE = stringPreferencesKey("player_background_mode")
@@ -31,6 +33,7 @@ class GeneralSystemPrefsImpl(private val context: Context) : GeneralSystemPrefs 
     private val store get() = context.dataStore
 
     override val logLevel: Flow<LogLevel> = store.observeEnum(LOG_LEVEL, LogLevel.INFO)
+    override val kaguyaEasterEggEnabled: Flow<Boolean> = store.observe(KAGUYA_EASTER_EGG, false)
     override val themeMode: Flow<ThemeMode> = store.observeEnum(THEME_MODE, ThemeMode.SYSTEM)
     override val colorMode: Flow<ColorMode> = store.observeEnum(COLOR_MODE, ColorMode.ALBUM_COVER)
     override val playerBackgroundMode: Flow<PlayerBackgroundMode> =
@@ -44,7 +47,13 @@ class GeneralSystemPrefsImpl(private val context: Context) : GeneralSystemPrefs 
     )
     override val lastUpdateCheckTime: Flow<Long> = store.observe(LAST_UPDATE_CHECK_TIME, 0L)
 
-    override suspend fun saveLogLevel(level: LogLevel) = store.set(LOG_LEVEL, level.name)
+    override suspend fun saveLogConfig(level: LogLevel, kaguyaEasterEggEnabled: Boolean) {
+        store.edit { prefs ->
+            prefs[LOG_LEVEL] = level.name
+            prefs[KAGUYA_EASTER_EGG] = kaguyaEasterEggEnabled
+        }
+    }
+
     override suspend fun saveThemeMode(mode: ThemeMode) = store.set(THEME_MODE, mode.name)
     override suspend fun saveColorMode(mode: ColorMode) = store.set(COLOR_MODE, mode.name)
     override suspend fun savePlayerBackgroundMode(mode: PlayerBackgroundMode) =

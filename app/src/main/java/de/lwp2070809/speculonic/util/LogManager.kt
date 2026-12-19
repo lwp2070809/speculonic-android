@@ -14,14 +14,7 @@ enum class LogLevel(val priority: Int) {
     DEBUG(1),
     INFO(2),
     WARN(3),
-    ERROR(4),
-    KAGUYA(2);
-
-    /**
-     * 是否作为常规日志过滤级别对外展示（KAGUYA 本质上是 INFO 级别彩蛋，不作为独立筛选级别）
-     */
-    val isFilterable: Boolean
-        get() = this != KAGUYA
+    ERROR(4)
 }
 
 object LogTag {
@@ -64,24 +57,15 @@ data class LogEntry(
     val level: LogLevel,
     val tag: String = LogTag.APP,
     val message: String,
-    val isEasterEgg: Boolean = false,
     val id: Long = logIdSequence.incrementAndGet()
 ) {
-    fun format(isKaguya: Boolean): String {
-        return if (isKaguya && isEasterEgg) {
-            "[$timestamp] $message"
-        } else {
-            val levelText = if (isKaguya && level == LogLevel.INFO) "月見 ヤチヨ" else level.name
-            "[$timestamp] [$tag] $levelText: $message"
-        }
-    }
+    fun format(): String = "[$timestamp] [$tag] ${level.name}: $message"
 }
 
 object LogManager {
     private const val TAG = "SpeculonicLog"
     private const val MAX_LOGS = 2000
     private const val CRASH_RECENT_LOGS_LIMIT = 200
-    private const val EASTER_EGG_PROBABILITY = 0.2
     private const val SCHEME_SEPARATOR = "://"
 
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
@@ -96,55 +80,9 @@ object LogManager {
     @Volatile
     private var isCrashHandlerInstalled = false
 
-    private val easterEggs: List<EasterEggGroup> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        try {
-            val jsonText = de.lwp2070809.speculonic.SpeculonicApp.instance
-                .assets.open("easter_eggs.json")
-                .bufferedReader()
-                .use { it.readText() }
-            val array = org.json.JSONArray(jsonText)
-            val list = mutableListOf<EasterEggGroup>()
-            for (i in 0 until array.length()) {
-                val groupObj = array.getJSONObject(i)
-                val id = groupObj.getInt("id")
-                val messagesObj = groupObj.getJSONObject("messages")
-                val lang = if (Locale.getDefault().language == "zh") "zh" else "en"
-                val messagesArray = if (messagesObj.has(lang)) messagesObj.getJSONArray(lang) else messagesObj.getJSONArray("en")
-                val msgList = mutableListOf<EasterEggMessage>()
-                for (j in 0 until messagesArray.length()) {
-                    val msgObj = messagesArray.getJSONObject(j)
-                    msgList.add(EasterEggMessage(msgObj.getString("speaker"), msgObj.getString("message")))
-                }
-                list.add(EasterEggGroup(id, msgList))
-            }
-            list
-        } catch (e: Exception) {
-            e.printStackTrace()
-            emptyList()
-        }
-    }
-
-    private fun emitEasterEggGroup(group: EasterEggGroup) {
-        group.messages.forEach { msg ->
-            addLogAndPrint(LogLevel.INFO, LogTag.APP, "${msg.speaker}: ${msg.message}", isEasterEgg = true)
-        }
-    }
-
-    private fun triggerEasterEggGroup(id: Int) {
-        easterEggs.find { it.id == id }?.let(::emitEasterEggGroup)
-    }
-
-    private fun triggerRandomEasterEgg() {
-        easterEggs.filter { it.id != 1 }.takeIf { it.isNotEmpty() }?.random()?.let(::emitEasterEggGroup)
-    }
-
     @Synchronized
     fun setMinLevel(level: LogLevel) {
-        val wasKaguya = minLevel == LogLevel.KAGUYA
         minLevel = level
-        if (level == LogLevel.KAGUYA && !wasKaguya) {
-            triggerEasterEggGroup(1)
-        }
     }
 
     /**
@@ -179,7 +117,7 @@ object LogManager {
             recentLogs = buffer.toList().takeLast(CRASH_RECENT_LOGS_LIMIT)
         }
         recentLogs.forEach { entry ->
-            sb.append(entry.format(isKaguya = false)).append("\n")
+            sb.append(entry.format()).append("\n")
         }
         crashFile.writeText(sb.toString())
     }
@@ -282,8 +220,7 @@ object LogManager {
         level: LogLevel,
         tag: String,
         message: String,
-        throwable: Throwable? = null,
-        isEasterEgg: Boolean = false
+        throwable: Throwable? = null
     ) {
         if (level.priority < minLevel.priority) return
 
@@ -294,29 +231,23 @@ object LogManager {
         }
         val msg = sanitizeSensitiveText(rawMsg)
 
-        if (!isEasterEgg) {
-            val logcatTag = "$TAG/$tag"
-            when (level) {
-                LogLevel.DEBUG -> Log.d(logcatTag, msg)
-                LogLevel.INFO, LogLevel.KAGUYA -> Log.i(logcatTag, msg)
-                LogLevel.WARN -> Log.w(logcatTag, msg)
-                LogLevel.ERROR -> Log.e(logcatTag, msg)
-            }
+        val logcatTag = "$TAG/$tag"
+        when (level) {
+            LogLevel.DEBUG -> Log.d(logcatTag, msg)
+            LogLevel.INFO -> Log.i(logcatTag, msg)
+            LogLevel.WARN -> Log.w(logcatTag, msg)
+            LogLevel.ERROR -> Log.e(logcatTag, msg)
         }
 
         synchronized(this) {
             val timestamp = dateFormat.format(Date())
-            val entry = LogEntry(timestamp, level, tag, msg, isEasterEgg)
+            val entry = LogEntry(timestamp, level, tag, msg)
 
             if (buffer.size >= MAX_LOGS) {
                 buffer.removeFirst()
             }
             buffer.addLast(entry)
             isDirty.set(true)
-        }
-
-        if (!isEasterEgg && minLevel == LogLevel.KAGUYA && Math.random() < EASTER_EGG_PROBABILITY) {
-            triggerRandomEasterEgg()
         }
     }
 
@@ -343,13 +274,12 @@ object LogManager {
         val entries = _logs.value
         if (entries.isEmpty() || maxBytes <= 0) return "" to entries.isNotEmpty()
 
-        val isKaguya = minLevel == LogLevel.KAGUYA
         val selected = ArrayList<Pair<String, Int>>()
         var usedBytes = 0
         var truncated = false
 
         for (i in entries.indices.reversed()) {
-            val line = entries[i].format(isKaguya)
+            val line = entries[i].format()
             val lineBytes = line.encodeToByteArray().size
             val separatorBytes = if (selected.isEmpty()) 0 else 1
             if (usedBytes + separatorBytes + lineBytes > maxBytes) {
@@ -371,7 +301,7 @@ object LogManager {
             usedBytes -= removed.second + if (selected.isEmpty()) 0 else 1
         }
         val body = if (selected.isEmpty()) {
-            FormatUtils.truncateUtf8(entries.last().format(isKaguya), budget)
+            FormatUtils.truncateUtf8(entries.last().format(), budget)
         } else {
             selected.asReversed().joinToString("\n") { it.first }
         }
@@ -408,11 +338,8 @@ fun exportLogsToFile(context: Context): File {
 
     sb.append("=== Complete Log Buffer (${entries.size} items) ===\n")
     entries.forEach { entry ->
-        sb.append(entry.format(isKaguya = false)).append("\n")
+        sb.append(entry.format()).append("\n")
     }
     exportFile.writeText(sb.toString())
     return exportFile
 }
-
-data class EasterEggMessage(val speaker: String, val message: String)
-data class EasterEggGroup(val id: Int, val messages: List<EasterEggMessage>)

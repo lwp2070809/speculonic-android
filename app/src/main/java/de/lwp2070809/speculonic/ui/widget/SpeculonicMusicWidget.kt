@@ -68,7 +68,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
-    override val sizeMode: SizeMode = SizeMode.Responsive(RESPONSIVE_BUCKETS)
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         SpeculonicWidgetUpdater.syncWidgetStateInSession(context, id)
@@ -471,12 +471,12 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
     }
 
-    private enum class WidgetLayoutMode {
+    internal enum class WidgetLayoutMode {
         HORIZONTAL_BAR,
         TWO_TIER_COMPACT
     }
 
-    private data class WidgetLayoutSpec(
+    internal data class WidgetLayoutSpec(
         val mode: WidgetLayoutMode,
         val horizontalPaddingDp: Int,
         val verticalPaddingDp: Int,
@@ -493,221 +493,204 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         val includeAlbumInSubtitle: Boolean
     )
 
-    private fun resolveLayoutSpec(size: DpSize, isTablet: Boolean): WidgetLayoutSpec = when {
-        // 手机端固定使用单行横条布局；按单行网格高度分档放大封面与控件，减少上下空白
-        !isTablet -> resolvePhoneLayoutSpec(size)
-        size.height >= TABLET_ROW_MIN_HEIGHT_DP.dp -> when {
-            size.width >= WIDE_LAYOUT_MIN_WIDTH_DP.dp -> TABLET_WIDE_SPEC
-            size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> TWO_TIER_EXPANDED_SPEC
-            else -> TWO_TIER_COMPACT_SPEC
-        }
-        size.width >= WIDE_LAYOUT_MIN_WIDTH_DP.dp -> TABLET_WIDE_SPEC
-        size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_EXPANDED_SPEC
-        else -> PHONE_COMPACT_SPEC
-    }
-
-    private fun resolvePhoneLayoutSpec(size: DpSize): WidgetLayoutSpec = when {
-        size.height >= TABLET_ROW_MIN_HEIGHT_DP.dp -> when {
-            size.width >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_TALL_ROW_WIDE_SPEC
-            size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_TALL_ROW_EXPANDED_SPEC
-            else -> PHONE_TALL_ROW_COMPACT_SPEC
-        }
-        size.height >= PHONE_MID_ROW_MIN_HEIGHT_DP.dp -> when {
-            size.width >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_MID_ROW_WIDE_SPEC
-            size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_MID_ROW_EXPANDED_SPEC
-            else -> PHONE_COMPACT_SPEC
-        }
-        size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_EXPANDED_SPEC
-        else -> PHONE_COMPACT_SPEC
-    }
-
     companion object {
         private const val TABLET_SMALLEST_WIDTH_DP = 600
         private const val EXPANDED_LAYOUT_MIN_WIDTH_DP = 270
         private const val PHONE_WIDE_LAYOUT_MIN_WIDTH_DP = 340
-        private const val PHONE_MID_ROW_MIN_HEIGHT_DP = 80
+        private const val COMPACT_ROW_MAX_HEIGHT_DP = 72
         private const val TABLET_ROW_MIN_HEIGHT_DP = 96
         private const val WIDE_LAYOUT_MIN_WIDTH_DP = 400
 
-        val RESPONSIVE_BUCKETS = setOf(
-            DpSize(180.dp, 56.dp),
-            DpSize(270.dp, 56.dp),
-            DpSize(270.dp, 80.dp),
-            DpSize(340.dp, 80.dp),
-            DpSize(180.dp, 96.dp),
-            DpSize(270.dp, 96.dp),
-            DpSize(340.dp, 96.dp),
-            DpSize(400.dp, 96.dp)
-        )
+        private const val MIN_COVER_DP = 48
+        private const val MIN_COMPACT_COVER_DP = 36
+        private const val PHONE_MAX_COVER_DP = 76
+        private const val TABLET_MAX_COVER_DP = 88
+        private const val MIN_HORIZONTAL_TEXT_WIDTH_DP = 56
+        private const val MIN_TWO_TIER_RIGHT_WIDTH_DP = 84
+        private const val HORIZONTAL_CONTROLS_SPACER_DP = 6
+        private const val MIN_COVER_RADIUS_DP = 10
+        private const val MAX_COVER_RADIUS_DP = 18
+        private const val COVER_RADIUS_DIVISOR = 4
+        private const val VERTICAL_PADDING_COMPACT_DP = 4
+        private const val VERTICAL_PADDING_REGULAR_DP = 6
+        private const val HORIZONTAL_PADDING_COMPACT_DP = 8
+        private const val HORIZONTAL_PADDING_EXPANDED_DP = 10
+        private const val HORIZONTAL_PADDING_WIDE_DP = 12
+        private const val COVER_GAP_COMPACT_DP = 6
+        private const val COVER_GAP_EXPANDED_DP = 8
+        private const val COVER_GAP_TWO_TIER_DP = 10
+        private const val COVER_GAP_WIDE_DP = 14
+        private const val TITLE_SIZE_COMPACT_SP = 14
+        private const val TITLE_SIZE_EXPANDED_SP = 15
+        private const val TITLE_SIZE_WIDE_SP = 17
+        private const val SUBTITLE_SIZE_REGULAR_SP = 12
+        private const val SUBTITLE_SIZE_LARGE_SP = 13
+        private const val SUBTITLE_SIZE_WIDE_SP = 14
+        private const val BUTTON_SIZE_COMPACT_DP = 34
+        private const val BUTTON_SIZE_REGULAR_DP = 36
+        private const val BUTTON_SIZE_WIDE_DP = 44
+        private const val PLAY_BUTTON_SIZE_COMPACT_DP = 36
+        private const val PLAY_BUTTON_SIZE_REGULAR_DP = 40
+        private const val PLAY_BUTTON_SIZE_WIDE_DP = 48
+        private const val ICON_PADDING_COMPACT_DP = 5
+        private const val ICON_PADDING_REGULAR_DP = 6
+        private const val ICON_PADDING_WIDE_DP = 7
+        private const val BUTTON_SPACING_COMPACT_DP = 2
+        private const val BUTTON_SPACING_REGULAR_DP = 4
+        private const val BUTTON_SPACING_WIDE_DP = 8
 
-        private val PHONE_COMPACT_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 8,
-            verticalPaddingDp = 4,
-            coverSizeDp = 48,
-            coverCornerRadiusDp = 10,
-            coverGapDp = 6,
-            titleSizeSp = 14,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 34,
-            playButtonSizeDp = 36,
-            iconPaddingDp = 5,
-            buttonSpacingDp = 2,
-            showPrevious = false,
-            includeAlbumInSubtitle = false
-        )
+        private enum class LayoutTier(
+            val titleSizeSp: Int,
+            val subtitleSizeSp: Int,
+            val buttonSizeDp: Int,
+            val playButtonSizeDp: Int,
+            val iconPaddingDp: Int
+        ) {
+            COMPACT(
+                titleSizeSp = TITLE_SIZE_COMPACT_SP,
+                subtitleSizeSp = SUBTITLE_SIZE_REGULAR_SP,
+                buttonSizeDp = BUTTON_SIZE_COMPACT_DP,
+                playButtonSizeDp = PLAY_BUTTON_SIZE_COMPACT_DP,
+                iconPaddingDp = ICON_PADDING_COMPACT_DP
+            ),
+            REGULAR(
+                titleSizeSp = TITLE_SIZE_EXPANDED_SP,
+                subtitleSizeSp = SUBTITLE_SIZE_LARGE_SP,
+                buttonSizeDp = BUTTON_SIZE_REGULAR_DP,
+                playButtonSizeDp = PLAY_BUTTON_SIZE_REGULAR_DP,
+                iconPaddingDp = ICON_PADDING_REGULAR_DP
+            ),
+            TABLET_WIDE(
+                titleSizeSp = TITLE_SIZE_WIDE_SP,
+                subtitleSizeSp = SUBTITLE_SIZE_WIDE_SP,
+                buttonSizeDp = BUTTON_SIZE_WIDE_DP,
+                playButtonSizeDp = PLAY_BUTTON_SIZE_WIDE_DP,
+                iconPaddingDp = ICON_PADDING_WIDE_DP
+            )
+        }
 
-        private val PHONE_EXPANDED_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 10,
-            verticalPaddingDp = 4,
-            coverSizeDp = 48,
-            coverCornerRadiusDp = 10,
-            coverGapDp = 8,
-            titleSizeSp = 14,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 34,
-            playButtonSizeDp = 36,
-            iconPaddingDp = 5,
-            buttonSpacingDp = 2,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+        internal fun resolveLayoutSpec(size: DpSize, isTablet: Boolean): WidgetLayoutSpec {
+            val widthDp = size.width.value.toInt()
+            val heightDp = size.height.value.toInt()
+            val isTwoTier = isTablet && heightDp >= TABLET_ROW_MIN_HEIGHT_DP && widthDp < WIDE_LAYOUT_MIN_WIDTH_DP
+            val isTabletWide = isTablet && widthDp >= WIDE_LAYOUT_MIN_WIDTH_DP
+            val isWidePhone = !isTablet && widthDp >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP && heightDp >= COMPACT_ROW_MAX_HEIGHT_DP
+            val showExpandedControls = widthDp >= EXPANDED_LAYOUT_MIN_WIDTH_DP
 
-        private val PHONE_MID_ROW_EXPANDED_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 8,
-            verticalPaddingDp = 6,
-            coverSizeDp = 64,
-            coverCornerRadiusDp = 14,
-            coverGapDp = 8,
-            titleSizeSp = 14,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 34,
-            playButtonSizeDp = 36,
-            iconPaddingDp = 5,
-            buttonSpacingDp = 2,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+            val verticalPaddingDp = if (heightDp < COMPACT_ROW_MAX_HEIGHT_DP) {
+                VERTICAL_PADDING_COMPACT_DP
+            } else {
+                VERTICAL_PADDING_REGULAR_DP
+            }
+            val availableHeightDp = (heightDp - verticalPaddingDp * 2).coerceAtLeast(MIN_COMPACT_COVER_DP)
+            val tier = resolveTier(isTabletWide, isTwoTier, isWidePhone, availableHeightDp)
+            val horizontalPaddingDp = resolveHorizontalPadding(isTabletWide, showExpandedControls || isTwoTier)
+            val coverGapDp = resolveCoverGap(isTabletWide, isTwoTier || isWidePhone, showExpandedControls)
+            val buttonSpacingDp = resolveButtonSpacing(isTabletWide || isTwoTier, isWidePhone)
+            val coverSizeDp = resolveCoverSize(
+                widthDp = widthDp,
+                availableHeightDp = availableHeightDp,
+                isTablet = isTablet,
+                isTwoTier = isTwoTier,
+                horizontalPaddingDp = horizontalPaddingDp,
+                coverGapDp = coverGapDp,
+                controlsWidthDp = computeControlsWidth(tier, buttonSpacingDp, showExpandedControls)
+            )
+            val coverCornerRadiusDp = (coverSizeDp / COVER_RADIUS_DIVISOR)
+                .coerceIn(MIN_COVER_RADIUS_DP, MAX_COVER_RADIUS_DP)
+            val subtitleSizeSp = if (isTwoTier && !showExpandedControls) SUBTITLE_SIZE_REGULAR_SP else tier.subtitleSizeSp
 
-        private val PHONE_MID_ROW_WIDE_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 10,
-            verticalPaddingDp = 6,
-            coverSizeDp = 64,
-            coverCornerRadiusDp = 16,
-            coverGapDp = 10,
-            titleSizeSp = 15,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 36,
-            playButtonSizeDp = 40,
-            iconPaddingDp = 6,
-            buttonSpacingDp = 4,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+            return WidgetLayoutSpec(
+                mode = if (isTwoTier) WidgetLayoutMode.TWO_TIER_COMPACT else WidgetLayoutMode.HORIZONTAL_BAR,
+                horizontalPaddingDp = horizontalPaddingDp,
+                verticalPaddingDp = verticalPaddingDp,
+                coverSizeDp = coverSizeDp,
+                coverCornerRadiusDp = coverCornerRadiusDp,
+                coverGapDp = coverGapDp,
+                titleSizeSp = tier.titleSizeSp,
+                subtitleSizeSp = subtitleSizeSp,
+                buttonSizeDp = tier.buttonSizeDp,
+                playButtonSizeDp = tier.playButtonSizeDp,
+                iconPaddingDp = tier.iconPaddingDp,
+                buttonSpacingDp = buttonSpacingDp,
+                showPrevious = showExpandedControls,
+                includeAlbumInSubtitle = showExpandedControls
+            )
+        }
 
-        private val PHONE_TALL_ROW_COMPACT_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 8,
-            verticalPaddingDp = 6,
-            coverSizeDp = 64,
-            coverCornerRadiusDp = 16,
-            coverGapDp = 6,
-            titleSizeSp = 14,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 34,
-            playButtonSizeDp = 36,
-            iconPaddingDp = 5,
-            buttonSpacingDp = 2,
-            showPrevious = false,
-            includeAlbumInSubtitle = false
-        )
+        private fun resolveTier(
+            isTabletWide: Boolean,
+            isTwoTier: Boolean,
+            isWidePhone: Boolean,
+            availableHeightDp: Int
+        ): LayoutTier {
+            val baseTier = when {
+                isTabletWide -> LayoutTier.TABLET_WIDE
+                isTwoTier || isWidePhone -> LayoutTier.REGULAR
+                else -> LayoutTier.COMPACT
+            }
+            if (isTwoTier) return baseTier
+            return when {
+                baseTier == LayoutTier.TABLET_WIDE && availableHeightDp < PLAY_BUTTON_SIZE_WIDE_DP ->
+                    if (availableHeightDp < PLAY_BUTTON_SIZE_REGULAR_DP) LayoutTier.COMPACT else LayoutTier.REGULAR
+                baseTier == LayoutTier.REGULAR && availableHeightDp < PLAY_BUTTON_SIZE_REGULAR_DP ->
+                    LayoutTier.COMPACT
+                else -> baseTier
+            }
+        }
 
-        private val PHONE_TALL_ROW_EXPANDED_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 8,
-            verticalPaddingDp = 6,
-            coverSizeDp = 72,
-            coverCornerRadiusDp = 16,
-            coverGapDp = 8,
-            titleSizeSp = 15,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 34,
-            playButtonSizeDp = 36,
-            iconPaddingDp = 5,
-            buttonSpacingDp = 2,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+        private fun computeControlsWidth(
+            tier: LayoutTier,
+            buttonSpacingDp: Int,
+            showPrevious: Boolean
+        ): Int {
+            val sideButtons = if (showPrevious) 2 else 1
+            return tier.playButtonSizeDp + tier.buttonSizeDp * sideButtons + buttonSpacingDp * sideButtons
+        }
 
-        private val PHONE_TALL_ROW_WIDE_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 10,
-            verticalPaddingDp = 6,
-            coverSizeDp = 76,
-            coverCornerRadiusDp = 18,
-            coverGapDp = 10,
-            titleSizeSp = 16,
-            subtitleSizeSp = 13,
-            buttonSizeDp = 38,
-            playButtonSizeDp = 42,
-            iconPaddingDp = 6,
-            buttonSpacingDp = 4,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+        private fun resolveCoverSize(
+            widthDp: Int,
+            availableHeightDp: Int,
+            isTablet: Boolean,
+            isTwoTier: Boolean,
+            horizontalPaddingDp: Int,
+            coverGapDp: Int,
+            controlsWidthDp: Int
+        ): Int {
+            val maxCoverByHeight = availableHeightDp.coerceAtMost(
+                if (isTablet) TABLET_MAX_COVER_DP else PHONE_MAX_COVER_DP
+            )
+            val maxCoverByWidth = if (isTwoTier) {
+                widthDp - horizontalPaddingDp * 2 - coverGapDp - maxOf(controlsWidthDp, MIN_TWO_TIER_RIGHT_WIDTH_DP)
+            } else {
+                widthDp - horizontalPaddingDp * 2 - coverGapDp -
+                    HORIZONTAL_CONTROLS_SPACER_DP - controlsWidthDp - MIN_HORIZONTAL_TEXT_WIDTH_DP
+            }
+            val boundedMax = maxCoverByWidth.coerceAtLeast(MIN_COMPACT_COVER_DP)
+            return if (boundedMax >= MIN_COVER_DP) {
+                maxCoverByHeight.coerceIn(MIN_COVER_DP, boundedMax)
+            } else {
+                maxCoverByHeight.coerceIn(MIN_COMPACT_COVER_DP, boundedMax)
+            }
+        }
 
-        private val TWO_TIER_COMPACT_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.TWO_TIER_COMPACT,
-            horizontalPaddingDp = 10,
-            verticalPaddingDp = 6,
-            coverSizeDp = 88,
-            coverCornerRadiusDp = 18,
-            coverGapDp = 10,
-            titleSizeSp = 15,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 36,
-            playButtonSizeDp = 38,
-            iconPaddingDp = 6,
-            buttonSpacingDp = 8,
-            showPrevious = false,
-            includeAlbumInSubtitle = false
-        )
+        private fun resolveHorizontalPadding(isTabletWide: Boolean, isRoomy: Boolean): Int = when {
+            isTabletWide -> HORIZONTAL_PADDING_WIDE_DP
+            isRoomy -> HORIZONTAL_PADDING_EXPANDED_DP
+            else -> HORIZONTAL_PADDING_COMPACT_DP
+        }
 
-        private val TWO_TIER_EXPANDED_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.TWO_TIER_COMPACT,
-            horizontalPaddingDp = 10,
-            verticalPaddingDp = 6,
-            coverSizeDp = 84,
-            coverCornerRadiusDp = 18,
-            coverGapDp = 12,
-            titleSizeSp = 15,
-            subtitleSizeSp = 13,
-            buttonSizeDp = 36,
-            playButtonSizeDp = 40,
-            iconPaddingDp = 6,
-            buttonSpacingDp = 8,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+        private fun resolveCoverGap(isTabletWide: Boolean, isMedium: Boolean, showExpanded: Boolean): Int = when {
+            isTabletWide -> COVER_GAP_WIDE_DP
+            isMedium -> COVER_GAP_TWO_TIER_DP
+            showExpanded -> COVER_GAP_EXPANDED_DP
+            else -> COVER_GAP_COMPACT_DP
+        }
 
-        private val TABLET_WIDE_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.HORIZONTAL_BAR,
-            horizontalPaddingDp = 12,
-            verticalPaddingDp = 6,
-            coverSizeDp = 86,
-            coverCornerRadiusDp = 18,
-            coverGapDp = 14,
-            titleSizeSp = 17,
-            subtitleSizeSp = 14,
-            buttonSizeDp = 44,
-            playButtonSizeDp = 48,
-            iconPaddingDp = 7,
-            buttonSpacingDp = 8,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
+        private fun resolveButtonSpacing(isWideSpacing: Boolean, isRegularSpacing: Boolean): Int = when {
+            isWideSpacing -> BUTTON_SPACING_WIDE_DP
+            isRegularSpacing -> BUTTON_SPACING_REGULAR_DP
+            else -> BUTTON_SPACING_COMPACT_DP
+        }
     }
 }

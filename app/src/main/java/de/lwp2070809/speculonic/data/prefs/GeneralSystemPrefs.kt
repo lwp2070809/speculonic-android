@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 interface GeneralSystemPrefs {
     val logLevel: Flow<LogLevel>
+    val kaguyaEasterEggEnabled: Flow<Boolean>
     val themeMode: Flow<ThemeMode>
     val colorMode: Flow<ColorMode>
     val playerBackgroundMode: Flow<PlayerBackgroundMode>
@@ -18,7 +19,7 @@ interface GeneralSystemPrefs {
     val updateCheckInterval: Flow<UpdateCheckInterval>
     val lastUpdateCheckTime: Flow<Long>
 
-    suspend fun saveLogLevel(level: LogLevel)
+    suspend fun saveLogConfig(level: LogLevel, kaguyaEasterEggEnabled: Boolean)
     suspend fun saveThemeMode(mode: ThemeMode)
     suspend fun saveColorMode(mode: ColorMode)
     suspend fun savePlayerBackgroundMode(mode: PlayerBackgroundMode)
