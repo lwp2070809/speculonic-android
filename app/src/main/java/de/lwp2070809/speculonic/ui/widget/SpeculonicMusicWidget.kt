@@ -62,7 +62,7 @@ import de.lwp2070809.speculonic.util.LogManager
 
 /**
  * 满足 Android 17 (API 37) RemoteViews 位图内存限制的多端自适应音乐控制桌面微件
- * 支持手机与平板横纵向缩放，提供零穿透的显式媒体信息点击与精准播控
+ * 手机仅支持 1×3 / 1×4 单行横条，平板仅支持 1×2 / 1×3 布局，并确保播放控件在紧凑高度与大字体下不被裁剪
  */
 class SpeculonicMusicWidget : GlanceAppWidget() {
 
@@ -73,9 +73,10 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         SpeculonicWidgetUpdater.syncWidgetStateInSession(context, id)
 
-        // 在 provideContent 之外单次解析动态色值与维护活跃会话期位图缓存，避免响应式 8 尺寸桶重复查询与构造
+        // 在 provideContent 之外单次解析动态色值与维护活跃会话期位图缓存，避免响应式尺寸桶重复查询与构造
         val daySurfaceHighest = dynamicLightColorScheme(context).surfaceContainerHighest
         val nightSurfaceHighest = dynamicDarkColorScheme(context).surfaceContainerHighest
+        val isTablet = context.resources.configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP
         var cachedCoverKey: String? = null
         var cachedCoverBitmap: Bitmap? = null
 
@@ -93,6 +94,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 context = context,
                 currentPrefs = currentPrefs,
                 currentCoverBitmap = cachedCoverBitmap,
+                isTablet = isTablet,
                 daySurfaceHighest = daySurfaceHighest,
                 nightSurfaceHighest = nightSurfaceHighest
             )
@@ -104,6 +106,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         context: Context,
         currentPrefs: Preferences,
         currentCoverBitmap: Bitmap?,
+        isTablet: Boolean,
         daySurfaceHighest: Color,
         nightSurfaceHighest: Color
     ) {
@@ -114,7 +117,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         val isPlaying = (currentPrefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false) && PlaybackService.isServiceActive
         val backgroundAlpha =
             currentPrefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
-        val layoutSpec = resolveLayoutSpec(LocalSize.current)
+        val layoutSpec = resolveLayoutSpec(LocalSize.current, isTablet = isTablet)
 
         val containerColor = ColorProvider(
             day = daySurfaceHighest.copy(alpha = backgroundAlpha),
@@ -180,19 +183,12 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             spec = spec,
             onCardClick = onCardClick,
             infoContent = { modifier ->
-                if (spec.mode == WidgetLayoutMode.TALL_WIDE_CARD) {
-                    TallWideTextBlock(title = title, artist = artist, album = album, spec = spec, modifier = modifier)
-                } else {
-                    val maxLines = if (spec.mode == WidgetLayoutMode.TALL_COMPACT_CARD) 2 else 1
-                    TrackTextBlock(
-                        title = title,
-                        subtitle = subtitle,
-                        spec = spec,
-                        maxTitleLines = maxLines,
-                        maxSubtitleLines = maxLines,
-                        modifier = modifier
-                    )
-                }
+                TrackTextBlock(
+                    title = title,
+                    subtitle = subtitle,
+                    spec = spec,
+                    modifier = modifier
+                )
             },
             controlsContent = {
                 WidgetControlsRow(isPlaying = isPlaying, spec = spec)
@@ -202,7 +198,6 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
     @Composable
     private fun EmptyWidgetContent(context: Context, spec: WidgetLayoutSpec, onCardClick: Action) {
-        val maxLines = if (spec.mode == WidgetLayoutMode.TALL_COMPACT_CARD) 3 else 2
         WidgetAdaptiveScaffold(
             optimizedCover = null,
             spec = spec,
@@ -214,7 +209,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 ) {
                     Text(
                         text = context.getString(R.string.widget_no_playing),
-                        maxLines = maxLines,
+                        maxLines = 2,
                         style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = spec.titleSizeSp.sp)
                     )
                 }
@@ -255,20 +250,6 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 infoContent = infoContent,
                 controlsContent = controlsContent
             )
-            WidgetLayoutMode.TALL_COMPACT_CARD -> TallCompactLayout(
-                optimizedCover = optimizedCover,
-                spec = spec,
-                onCardClick = onCardClick,
-                infoContent = infoContent,
-                controlsContent = controlsContent
-            )
-            WidgetLayoutMode.TALL_WIDE_CARD -> TallWideLayout(
-                optimizedCover = optimizedCover,
-                spec = spec,
-                onCardClick = onCardClick,
-                infoContent = infoContent,
-                controlsContent = controlsContent
-            )
         }
     }
 
@@ -301,7 +282,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 infoContent(GlanceModifier.defaultWeight().fillMaxHeight())
             }
 
-            Spacer(modifier = GlanceModifier.width(8.dp))
+            Spacer(modifier = GlanceModifier.width(6.dp))
 
             controlsContent()
         }
@@ -335,124 +316,10 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                infoContent(GlanceModifier.fillMaxWidth().clickable(onCardClick))
+                // 文本区使用 defaultWeight 先保障底部播控行完整测量，避免大字体或较矮网格将按钮挤出裁剪区
+                infoContent(GlanceModifier.fillMaxWidth().defaultWeight().clickable(onCardClick))
                 Spacer(modifier = GlanceModifier.height(4.dp))
                 controlsContent()
-            }
-        }
-    }
-
-    @Composable
-    private fun TallCompactLayout(
-        optimizedCover: Bitmap?,
-        spec: WidgetLayoutSpec,
-        onCardClick: Action,
-        infoContent: @Composable (GlanceModifier) -> Unit,
-        controlsContent: @Composable () -> Unit
-    ) {
-        Column(
-            modifier = GlanceModifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .fillMaxWidth()
-                    .clickable(onCardClick),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WidgetCoverArt(
-                    optimizedCover = optimizedCover,
-                    sizeDp = spec.coverSizeDp,
-                    cornerRadiusDp = spec.coverCornerRadiusDp
-                )
-                Spacer(modifier = GlanceModifier.width(spec.coverGapDp.dp))
-                infoContent(GlanceModifier.defaultWeight().fillMaxHeight())
-            }
-            Spacer(modifier = GlanceModifier.height(8.dp))
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                controlsContent()
-            }
-        }
-    }
-
-    @Composable
-    private fun TallWideLayout(
-        optimizedCover: Bitmap?,
-        spec: WidgetLayoutSpec,
-        onCardClick: Action,
-        infoContent: @Composable (GlanceModifier) -> Unit,
-        controlsContent: @Composable () -> Unit
-    ) {
-        Row(
-            modifier = GlanceModifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = GlanceModifier
-                    .size(spec.coverSizeDp.dp)
-                    .clickable(onCardClick)
-            ) {
-                WidgetCoverArt(
-                    optimizedCover = optimizedCover,
-                    sizeDp = spec.coverSizeDp,
-                    cornerRadiusDp = spec.coverCornerRadiusDp
-                )
-            }
-            Spacer(modifier = GlanceModifier.width(spec.coverGapDp.dp))
-            Column(
-                modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                infoContent(GlanceModifier.fillMaxWidth().clickable(onCardClick))
-                Spacer(modifier = GlanceModifier.height(8.dp))
-                controlsContent()
-            }
-        }
-    }
-
-    @Composable
-    private fun TallWideTextBlock(
-        title: String,
-        artist: String,
-        album: String,
-        spec: WidgetLayoutSpec,
-        modifier: GlanceModifier = GlanceModifier
-    ) {
-        Column(
-            modifier = modifier,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title.ifEmpty { "..." },
-                maxLines = 2,
-                style = TextStyle(
-                    color = GlanceTheme.colors.primary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = spec.titleSizeSp.sp
-                )
-            )
-            if (artist.isNotEmpty()) {
-                Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(
-                    text = artist,
-                    maxLines = 1,
-                    style = TextStyle(color = GlanceTheme.colors.secondary, fontSize = spec.subtitleSizeSp.sp)
-                )
-            }
-            if (album.isNotEmpty()) {
-                Text(
-                    text = album,
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = (spec.subtitleSizeSp - 1).sp
-                    )
-                )
             }
         }
     }
@@ -462,8 +329,6 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         title: String,
         subtitle: String,
         spec: WidgetLayoutSpec,
-        maxTitleLines: Int,
-        maxSubtitleLines: Int,
         modifier: GlanceModifier = GlanceModifier
     ) {
         Column(
@@ -472,7 +337,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         ) {
             Text(
                 text = title.ifEmpty { "..." },
-                maxLines = maxTitleLines,
+                maxLines = 1,
                 style = TextStyle(
                     color = GlanceTheme.colors.primary,
                     fontWeight = FontWeight.Bold,
@@ -482,7 +347,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             if (subtitle.isNotEmpty()) {
                 Text(
                     text = subtitle,
-                    maxLines = maxSubtitleLines,
+                    maxLines = 1,
                     style = TextStyle(color = GlanceTheme.colors.secondary, fontSize = spec.subtitleSizeSp.sp)
                 )
             }
@@ -608,9 +473,7 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
     private enum class WidgetLayoutMode {
         HORIZONTAL_BAR,
-        TWO_TIER_COMPACT,
-        TALL_COMPACT_CARD,
-        TALL_WIDE_CARD
+        TWO_TIER_COMPACT
     }
 
     private data class WidgetLayoutSpec(
@@ -630,36 +493,35 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         val includeAlbumInSubtitle: Boolean
     )
 
-    private fun resolveLayoutSpec(size: DpSize): WidgetLayoutSpec = when {
-        size.height >= TALL_LAYOUT_MIN_HEIGHT_DP.dp -> when {
-            size.width >= WIDE_LAYOUT_MIN_WIDTH_DP.dp -> TABLET_TALL_WIDE_SPEC
-            size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> TALL_WIDE_SPEC
-            else -> TALL_COMPACT_SPEC
+    private fun resolveLayoutSpec(size: DpSize, isTablet: Boolean): WidgetLayoutSpec = when {
+        // 手机端固定使用单行横条布局，防止单行网格高度接近 96dp 时误入双层布局导致播控按钮被挤出
+        !isTablet -> if (size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp) {
+            PHONE_EXPANDED_SPEC
+        } else {
+            PHONE_COMPACT_SPEC
         }
         size.height >= TABLET_ROW_MIN_HEIGHT_DP.dp -> when {
             size.width >= WIDE_LAYOUT_MIN_WIDTH_DP.dp -> TABLET_WIDE_SPEC
             size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> TWO_TIER_EXPANDED_SPEC
             else -> TWO_TIER_COMPACT_SPEC
         }
+        size.width >= WIDE_LAYOUT_MIN_WIDTH_DP.dp -> TABLET_WIDE_SPEC
         size.width >= EXPANDED_LAYOUT_MIN_WIDTH_DP.dp -> PHONE_EXPANDED_SPEC
         else -> PHONE_COMPACT_SPEC
     }
 
     companion object {
+        private const val TABLET_SMALLEST_WIDTH_DP = 600
         private const val EXPANDED_LAYOUT_MIN_WIDTH_DP = 270
         private const val TABLET_ROW_MIN_HEIGHT_DP = 96
         private const val WIDE_LAYOUT_MIN_WIDTH_DP = 400
-        private const val TALL_LAYOUT_MIN_HEIGHT_DP = 180
 
         val RESPONSIVE_BUCKETS = setOf(
             DpSize(180.dp, 56.dp),
             DpSize(270.dp, 56.dp),
             DpSize(180.dp, 96.dp),
             DpSize(270.dp, 96.dp),
-            DpSize(400.dp, 96.dp),
-            DpSize(180.dp, 180.dp),
-            DpSize(270.dp, 180.dp),
-            DpSize(400.dp, 180.dp)
+            DpSize(400.dp, 96.dp)
         )
 
         private val PHONE_COMPACT_SPEC = WidgetLayoutSpec(
@@ -685,13 +547,13 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             verticalPaddingDp = 6,
             coverSizeDp = 44,
             coverCornerRadiusDp = 8,
-            coverGapDp = 10,
+            coverGapDp = 8,
             titleSizeSp = 14,
             subtitleSizeSp = 12,
-            buttonSizeDp = 36,
+            buttonSizeDp = 34,
             playButtonSizeDp = 36,
-            iconPaddingDp = 6,
-            buttonSpacingDp = 4,
+            iconPaddingDp = 5,
+            buttonSpacingDp = 2,
             showPrevious = true,
             includeAlbumInSubtitle = true
         )
@@ -743,57 +605,6 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             playButtonSizeDp = 44,
             iconPaddingDp = 7,
             buttonSpacingDp = 6,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
-
-        private val TALL_COMPACT_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.TALL_COMPACT_CARD,
-            horizontalPaddingDp = 14,
-            verticalPaddingDp = 14,
-            coverSizeDp = 72,
-            coverCornerRadiusDp = 14,
-            coverGapDp = 10,
-            titleSizeSp = 15,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 42,
-            playButtonSizeDp = 46,
-            iconPaddingDp = 7,
-            buttonSpacingDp = 8,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
-
-        private val TALL_WIDE_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.TALL_WIDE_CARD,
-            horizontalPaddingDp = 14,
-            verticalPaddingDp = 14,
-            coverSizeDp = 104,
-            coverCornerRadiusDp = 14,
-            coverGapDp = 12,
-            titleSizeSp = 16,
-            subtitleSizeSp = 12,
-            buttonSizeDp = 36,
-            playButtonSizeDp = 40,
-            iconPaddingDp = 6,
-            buttonSpacingDp = 4,
-            showPrevious = true,
-            includeAlbumInSubtitle = true
-        )
-
-        private val TABLET_TALL_WIDE_SPEC = WidgetLayoutSpec(
-            mode = WidgetLayoutMode.TALL_WIDE_CARD,
-            horizontalPaddingDp = 18,
-            verticalPaddingDp = 14,
-            coverSizeDp = 144,
-            coverCornerRadiusDp = 16,
-            coverGapDp = 18,
-            titleSizeSp = 17,
-            subtitleSizeSp = 13,
-            buttonSizeDp = 44,
-            playButtonSizeDp = 48,
-            iconPaddingDp = 7,
-            buttonSpacingDp = 10,
             showPrevious = true,
             includeAlbumInSubtitle = true
         )
