@@ -180,6 +180,8 @@ private fun SleepTimerCompactPill(
     }
     val statusDescription = stringResource(R.string.cd_sleep_timer_status, compactLabel)
 
+    val colorScheme = MaterialTheme.colorScheme
+
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
         tooltip = { PlainTooltip { Text(stringResource(R.string.sleep_timer)) } },
@@ -188,9 +190,9 @@ private fun SleepTimerCompactPill(
         Surface(
             onClick = onClick,
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            color = colorScheme.onSurface.copy(alpha = 0.05f),
+            contentColor = colorScheme.onSurface,
+            border = BorderStroke(1.dp, colorScheme.onSurface.copy(alpha = 0.22f)),
             modifier = Modifier.semantics { contentDescription = statusDescription }
         ) {
             Row(
