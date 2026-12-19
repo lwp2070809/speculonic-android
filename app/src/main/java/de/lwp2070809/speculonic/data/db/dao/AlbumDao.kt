@@ -6,6 +6,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import de.lwp2070809.speculonic.data.db.entities.AlbumEntity
 import de.lwp2070809.speculonic.data.db.entities.AlbumListItemEntity
+import de.lwp2070809.speculonic.data.db.entities.ArtistAlbumCrossRef
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -57,7 +58,10 @@ interface AlbumDao {
         SELECT albums.* FROM albums 
         LEFT JOIN album_list_items ON albums.id = album_list_items.albumId AND album_list_items.listType = 'starred' 
         WHERE albums.starred = 1 
-        ORDER BY COALESCE(album_list_items.orderIndex, 999999) ASC, albums.lastUpdated DESC, albums.id ASC
+        ORDER BY CASE WHEN album_list_items.orderIndex IS NULL THEN 1 ELSE 0 END ASC,
+                 album_list_items.orderIndex ASC,
+                 albums.lastUpdated DESC,
+                 albums.id ASC
     """)
     suspend fun getStarredAlbums(): List<AlbumEntity>
 
@@ -65,7 +69,10 @@ interface AlbumDao {
         SELECT albums.* FROM albums 
         LEFT JOIN album_list_items ON albums.id = album_list_items.albumId AND album_list_items.listType = 'starred' 
         WHERE albums.starred = 1 
-        ORDER BY COALESCE(album_list_items.orderIndex, 999999) ASC, albums.lastUpdated DESC, albums.id ASC
+        ORDER BY CASE WHEN album_list_items.orderIndex IS NULL THEN 1 ELSE 0 END ASC,
+                 album_list_items.orderIndex ASC,
+                 albums.lastUpdated DESC,
+                 albums.id ASC
     """)
     fun getStarredAlbumsFlow(): Flow<List<AlbumEntity>>
 
@@ -109,6 +116,12 @@ interface AlbumDao {
         }
     }
 
+    @Query("SELECT MIN(orderIndex) FROM album_list_items WHERE listType = 'starred'")
+    suspend fun getMinStarredAlbumOrder(): Int?
+
+    @Query("SELECT orderIndex FROM album_list_items WHERE listType = 'starred' AND albumId = :albumId")
+    suspend fun getStarredAlbumOrder(albumId: String): Int?
+
     @Query("DELETE FROM album_list_items WHERE listType = 'starred' AND albumId = :albumId")
     suspend fun deleteStarredAlbumListItem(albumId: String)
 
@@ -122,16 +135,51 @@ interface AlbumDao {
     suspend fun setAlbumStarredStatus(albumId: String, starred: Boolean, lastUpdated: Long) {
         updateAlbumStarred(albumId, starred, lastUpdated)
         if (starred && albumExists(albumId)) {
-            insertAlbumListItem(AlbumListItemEntity("starred", albumId, 0))
+            val existingOrder = getStarredAlbumOrder(albumId)
+            val nextOrder = existingOrder ?: ((getMinStarredAlbumOrder()?.coerceAtMost(0) ?: 0) - 1)
+            insertAlbumListItem(AlbumListItemEntity("starred", albumId, nextOrder))
         } else if (!starred) {
             deleteStarredAlbumListItem(albumId)
         }
     }
 
+    @Transaction
+    suspend fun restoreAlbumStarredStatus(
+        albumId: String,
+        starred: Boolean,
+        orderIndex: Int?,
+        lastUpdated: Long
+    ) {
+        updateAlbumStarred(albumId, starred, lastUpdated)
+        if (starred && albumExists(albumId) && orderIndex != null) {
+            insertAlbumListItem(AlbumListItemEntity("starred", albumId, orderIndex))
+        } else {
+            deleteStarredAlbumListItem(albumId)
+        }
+    }
+
+    @Upsert
+    suspend fun insertArtistAlbumCrossRefs(refs: List<ArtistAlbumCrossRef>)
+
+    @Query("DELETE FROM artist_album_cross_ref WHERE artistId = :artistId")
+    suspend fun deleteArtistAlbumCrossRefs(artistId: String)
+
+    @Transaction
+    suspend fun replaceArtistAlbumCrossRefs(artistId: String, albumIds: List<String>) {
+        deleteArtistAlbumCrossRefs(artistId)
+        val refs = albumIds.distinct().map { ArtistAlbumCrossRef(artistId = artistId, albumId = it) }
+        refs.chunked(500).forEach { insertArtistAlbumCrossRefs(it) }
+    }
+
     @Query("UPDATE albums SET starred = 0")
     suspend fun clearAllAlbumStarredFlags()
 
-    @Query("SELECT * FROM albums WHERE artistId = :artistId ORDER BY year DESC")
+    @Query("""
+        SELECT * FROM albums
+        WHERE artistId = :artistId
+           OR id IN (SELECT albumId FROM artist_album_cross_ref WHERE artistId = :artistId)
+        ORDER BY year DESC, name ASC, id ASC
+    """)
     suspend fun getAlbumsByArtist(artistId: String): List<AlbumEntity>
 
     @Query("SELECT * FROM albums WHERE id = :id")

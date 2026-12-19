@@ -37,6 +37,30 @@ data class AlbumEntity(
 )
 
 @Entity(
+    tableName = "artist_album_cross_ref",
+    primaryKeys = ["artistId", "albumId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = ArtistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["artistId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = AlbumEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["albumId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["albumId"])]
+)
+data class ArtistAlbumCrossRef(
+    val artistId: String,
+    val albumId: String
+)
+
+@Entity(
     tableName = "album_list_items",
     primaryKeys = ["listType", "albumId"],
     foreignKeys = [
@@ -60,7 +84,7 @@ data class AlbumListItemEntity(
     indices = [
         Index(value = ["albumId", "discNumber", "track"]),
         Index(value = ["artistId", "title"]),
-        Index(value = ["starred"]),
+        Index(value = ["starred", "starredOrder"]),
         Index(value = ["coverArt"]),
         Index(value = ["isFullyCached"]),
         Index(value = ["title"])
@@ -87,6 +111,7 @@ data class SongEntity(
     val md5: String? = null,
     val isVideo: Boolean = false,
     val starred: Boolean = false,
+    val starredOrder: Int? = null,
     val localUri: String? = null, 
     val isFullyCached: Boolean = false,
     val isTranscoded: Boolean = false,
@@ -165,7 +190,8 @@ data class SongMetadata(
     val isFullyCached: Boolean,
     val isTranscoded: Boolean = false,
     val starred: Boolean,
-    val lastUpdated: Long
+    val lastUpdated: Long,
+    val starredOrder: Int? = null
 )
 
 data class SearchSongState(

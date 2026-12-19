@@ -43,10 +43,10 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LaunchedEffect(uiState.error) {
-        val error = uiState.error
-        if (error != null) {
-            Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+    val errorText = uiState.errorMessage ?: uiState.errorResId?.let { stringResource(it) }
+    LaunchedEffect(errorText) {
+        if (errorText != null) {
+            Toast.makeText(context, errorText, Toast.LENGTH_SHORT).show()
             viewModel.clearError()
         }
     }

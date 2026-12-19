@@ -13,14 +13,22 @@ interface ArtistDao {
 
     @Query("""
         SELECT id, name, coverArt, lastUpdated,
-        (SELECT COUNT(*) FROM albums WHERE artistId = artists.id) AS albumCount
+        (
+            SELECT COUNT(*) FROM albums
+            WHERE artistId = artists.id
+               OR id IN (SELECT albumId FROM artist_album_cross_ref WHERE artistId = artists.id)
+        ) AS albumCount
         FROM artists WHERE id = :id
     """)
     suspend fun getArtistById(id: String): ArtistEntity?
 
     @Query("""
         SELECT id, name, coverArt, lastUpdated,
-        (SELECT COUNT(*) FROM albums WHERE artistId = artists.id) AS albumCount
+        (
+            SELECT COUNT(*) FROM albums
+            WHERE artistId = artists.id
+               OR id IN (SELECT albumId FROM artist_album_cross_ref WHERE artistId = artists.id)
+        ) AS albumCount
         FROM artists ORDER BY name ASC
     """)
     fun getAllArtistsFlow(): Flow<List<ArtistEntity>>
@@ -30,13 +38,21 @@ interface ArtistDao {
 
     @Query("""
         UPDATE artists
-        SET albumCount = (SELECT COUNT(*) FROM albums WHERE artistId = artists.id)
+        SET albumCount = (
+            SELECT COUNT(*) FROM albums
+            WHERE artistId = artists.id
+               OR id IN (SELECT albumId FROM artist_album_cross_ref WHERE artistId = artists.id)
+        )
     """)
     suspend fun updateArtistAlbumCounts()
 
     @Query("""
         SELECT id, name, coverArt, lastUpdated,
-        (SELECT COUNT(*) FROM albums WHERE artistId = artists.id) AS albumCount
+        (
+            SELECT COUNT(*) FROM albums
+            WHERE artistId = artists.id
+               OR id IN (SELECT albumId FROM artist_album_cross_ref WHERE artistId = artists.id)
+        ) AS albumCount
         FROM artists
         WHERE name LIKE '%' || :escapedQuery || '%' ESCAPE '\' COLLATE NOCASE
         ORDER BY name ASC

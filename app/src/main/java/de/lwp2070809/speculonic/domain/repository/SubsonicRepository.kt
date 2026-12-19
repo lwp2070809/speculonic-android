@@ -255,7 +255,10 @@ class SubsonicRepository @Inject constructor(
         listOf("newest", "frequent", "random").forEach { listType ->
             runCancellableSyncTask("$listType albums") { refreshAlbumList(listType) }
         }
-        if (result == SyncOutcome.SYNCED_FULL) musicDao.deleteOrphanedAlbums()
+        if (result == SyncOutcome.SYNCED_FULL) {
+            musicDao.deleteAlbumListItems(ALPHABETICAL_BY_NAME_LIST_TYPE)
+            musicDao.deleteOrphanedAlbums()
+        }
     }
 
     private suspend inline fun runCancellableSyncTask(label: String, block: () -> Unit) {
@@ -337,6 +340,11 @@ class SubsonicRepository @Inject constructor(
     suspend fun refreshAlbumList(type: String = "newest", size: Int = 20, offset: Int = 0) {
         ServerReachableManager.reset()
         mediaRepository.refreshAlbumList(type, size, offset)
+    }
+
+    suspend fun refreshAllAlbums() {
+        ServerReachableManager.reset()
+        mediaRepository.refreshAllAlbums()
     }
 
     suspend fun refreshArtists() {
@@ -591,5 +599,6 @@ class SubsonicRepository @Inject constructor(
 
     companion object {
         private const val PING_CACHE_TTL_HOURS = 12L
+        private const val ALPHABETICAL_BY_NAME_LIST_TYPE = "alphabeticalByName"
     }
 }

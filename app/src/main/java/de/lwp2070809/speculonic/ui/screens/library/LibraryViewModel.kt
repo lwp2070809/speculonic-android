@@ -1,12 +1,15 @@
 package de.lwp2070809.speculonic.ui.screens.library
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import dagger.hilt.android.lifecycle.HiltViewModel
+import de.lwp2070809.speculonic.R
 import de.lwp2070809.speculonic.data.DownloadTracker
 import de.lwp2070809.speculonic.data.PreferencesManager
+import de.lwp2070809.speculonic.domain.repository.IncompletePaginationException
 import de.lwp2070809.speculonic.domain.repository.SubsonicRepository
 import de.lwp2070809.speculonic.network.model.Album
 import de.lwp2070809.speculonic.network.model.Artist
@@ -41,7 +44,8 @@ data class LibraryUiState(
     val transcodeIncompatible: Boolean = false,
     val activeDownloads: Set<String> = emptySet(),
     val downloadedIds: Set<String> = emptySet(),
-    val error: String? = null
+    val errorMessage: String? = null,
+    @StringRes val errorResId: Int? = null
 )
 
 @HiltViewModel
@@ -119,7 +123,7 @@ class LibraryViewModel @Inject constructor(
 
     private fun launchRefresh(tag: String, action: suspend () -> Unit) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, error = null) }
+            _uiState.update { it.copy(isRefreshing = true, errorMessage = null, errorResId = null) }
             try {
                 action()
                 _uiState.update { it.copy(isRefreshing = false) }
@@ -127,7 +131,10 @@ class LibraryViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 LogManager.e("LibraryViewModel: $tag failed", e)
-                _uiState.update { it.copy(isRefreshing = false, error = e.message) }
+                val (errorMessage, errorResId) = mapRefreshError(e)
+                _uiState.update {
+                    it.copy(isRefreshing = false, errorMessage = errorMessage, errorResId = errorResId)
+                }
             }
         }
     }
@@ -145,7 +152,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun refreshAlbums() = launchRefresh("refreshAlbums") {
-        repository.refreshAlbumList(type = "alphabeticalByName", size = 2000)
+        repository.refreshAllAlbums()
     }
 
     fun refreshArtists() = launchRefresh("refreshArtists") { repository.refreshArtists() }
@@ -156,7 +163,7 @@ class LibraryViewModel @Inject constructor(
 
     fun refreshPlaylists() = launchRefresh("refreshPlaylists") { repository.getPlaylists(forceRefresh = true) }
 
-    fun clearError() = _uiState.update { it.copy(error = null) }
+    fun clearError() = _uiState.update { it.copy(errorMessage = null, errorResId = null) }
 
     fun createPlaylist(name: String) = launchAction("createPlaylist") { repository.createPlaylist(name) }
 
@@ -173,6 +180,17 @@ class LibraryViewModel @Inject constructor(
                 false
             }
             onResult(success)
+        }
+    }
+
+    internal companion object {
+        internal fun mapRefreshError(e: Exception): Pair<String?, Int?> = when (e) {
+            is IncompletePaginationException -> null to R.string.refresh_incomplete_pagination
+            is IllegalStateException -> null to R.string.refresh_failed
+            else -> {
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                if (msg != null) msg to null else null to R.string.refresh_failed
+            }
         }
     }
 }

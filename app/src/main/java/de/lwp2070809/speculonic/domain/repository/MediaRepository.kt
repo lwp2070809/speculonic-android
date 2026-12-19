@@ -59,9 +59,11 @@ class MediaRepository(
             val response = api.getArtist(id, u, t, s)
             response.response.ensureOk()
             val artist = response.response.artist ?: return null
-            val finalAlbums = artist.album.ifEmpty { fallbackAlbums }
-            persistArtistAndAlbums(artist, finalAlbums.size)
-            Pair(artist, finalAlbums)
+            val resolvedAlbumCount = artist.album.ifEmpty { fallbackAlbums }.size
+            persistArtistAndAlbums(artist, resolvedAlbumCount)
+            val persistedArtist = musicDao.getArtistById(id)?.let(EntityMapper::toArtist) ?: artist
+            val persistedAlbums = musicDao.getAlbumsByArtist(id).map(EntityMapper::toAlbum)
+            Pair(persistedArtist, persistedAlbums)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             LogManager.e("MediaRepository: getArtist failed", e)
@@ -71,9 +73,25 @@ class MediaRepository(
     }
 
     private suspend fun persistArtistAndAlbums(artist: Artist, resolvedAlbumCount: Int) {
-        musicDao.insertArtists(listOf(EntityMapper.artistToEntity(artist, resolvedAlbumCount)))
-        if (artist.album.isNotEmpty()) {
-            musicDao.insertAlbums(artist.album.map { EntityMapper.albumToEntity(it, isStarred = it.starred != null) })
+        val distinctAlbums = artist.album.distinctBy { it.id }
+        database.withTransaction {
+            musicDao.insertArtists(listOf(EntityMapper.artistToEntity(artist, resolvedAlbumCount)))
+            if (distinctAlbums.isNotEmpty()) {
+                val existingMap = musicDao.getAlbumsByIds(distinctAlbums.map { it.id }).associateBy { it.id }
+                val albumEntities = distinctAlbums.map { album ->
+                    val existing = existingMap[album.id]
+                    val resolvedAlbum = if (album.artistId.isNullOrBlank()) {
+                        album.copy(artistId = existing?.artistId?.takeIf { it.isNotBlank() } ?: artist.id)
+                    } else {
+                        album
+                    }
+                    EntityMapper.albumToEntity(resolvedAlbum, existing = existing)
+                }
+                albumEntities.chunked(500).forEach { musicDao.insertAlbums(it) }
+                musicDao.replaceArtistAlbumCrossRefs(artist.id, distinctAlbums.map { it.id })
+            } else if (artist.albumCount == 0) {
+                musicDao.deleteArtistAlbumCrossRefs(artist.id)
+            }
         }
     }
 
@@ -109,6 +127,14 @@ class MediaRepository(
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         LogManager.e("MediaRepository: refreshAlbumList failed for $type", e)
+        throw e
+    }
+
+    suspend fun refreshAllAlbums(): List<String> = try {
+        albumListHelper.syncAllAlbums(type = "alphabeticalByName", persistListItems = false)
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        LogManager.e("MediaRepository: refreshAllAlbums failed", e)
         throw e
     }
 
@@ -157,7 +183,7 @@ class MediaRepository(
         detachRemoved: Boolean
     ) {
         musicDao.insertAlbums(
-            listOf(EntityMapper.albumToEntity(album, existing = existingAlbum, isStarred = album.starred != null))
+            listOf(EntityMapper.albumToEntity(album, existing = existingAlbum))
         )
         val entities = EntityMapper.mergeSongsPreservingLocal(album.song, musicDao, albumIdOverride = albumId)
         if (detachRemoved) {

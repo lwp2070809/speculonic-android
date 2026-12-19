@@ -29,6 +29,7 @@ data class SongEntityOverrides(
     val isCached: Boolean = false,
     val isTranscoded: Boolean? = null,
     val isStarred: Boolean? = null,
+    val starredOrder: Int? = null,
     val lastUpdated: Long? = null
 )
 
@@ -83,6 +84,7 @@ object EntityMapper {
             md5 = song.md5,
             isVideo = song.isVideo ?: false,
             starred = finalStarred,
+            starredOrder = if (finalStarred) overrides.starredOrder else null,
             localUri = overrides.localUri,
             isFullyCached = overrides.isCached,
             isTranscoded = overrides.isTranscoded ?: song.isTranscoded,
@@ -98,6 +100,7 @@ object EntityMapper {
                 localUri = local?.localUri,
                 isCached = local?.isFullyCached ?: false,
                 isTranscoded = local?.isTranscoded ?: false,
+                starredOrder = local?.starredOrder,
                 lastUpdated = if (song.starred != null && local?.starred != true) null else local?.lastUpdated
             )
         )
@@ -106,7 +109,8 @@ object EntityMapper {
         songs: List<Song>,
         musicDao: MusicDao,
         albumIdOverride: String? = null,
-        forceStarred: Boolean = false
+        forceStarred: Boolean = false,
+        starredOrderById: Map<String, Int>? = null
     ): List<SongEntity> {
         if (songs.isEmpty()) return emptyList()
         val existingMap = songs.map { it.id }
@@ -116,6 +120,11 @@ object EntityMapper {
         return songs.map { song ->
             val local = existingMap[song.id]
             val isStarred = forceStarred || song.starred != null || local?.starred == true
+            val starredOrder = when {
+                !isStarred -> null
+                starredOrderById != null -> starredOrderById[song.id]
+                else -> local?.starredOrder
+            }
             val lastUpdated = if (isStarred && local?.starred != true) null else local?.lastUpdated
             songToEntity(
                 song = song,
@@ -126,6 +135,7 @@ object EntityMapper {
                     isCached = local?.isFullyCached ?: false,
                     isTranscoded = local?.isTranscoded ?: false,
                     isStarred = isStarred,
+                    starredOrder = starredOrder,
                     lastUpdated = lastUpdated
                 )
             )
@@ -161,17 +171,9 @@ object EntityMapper {
     fun albumToEntity(album: Album, existing: AlbumEntity? = null, isStarred: Boolean? = null): AlbumEntity {
         require(album.id.isNotBlank()) { "Album ID cannot be blank" }
         val serverStarredTime = album.starred?.let { parseIsoTime(it) }
-        val finalStarred = isStarred ?: (album.starred != null)
-        val discTitlesJson = if (album.discTitles.isNotEmpty()) {
-            try {
-                json.encodeToString(album.discTitles)
-            } catch (e: Exception) {
-                LogManager.w("EntityMapper: Failed to encode discTitles for album ${album.id}", e)
-                existing?.discTitlesJson
-            }
-        } else {
-            existing?.discTitlesJson
-        }
+        // 非权威接口可能省略 starred 字段，默认保留本地已收藏标记；取消收藏统一由 getStarred2 权威同步裁决
+        val finalStarred = isStarred ?: (album.starred != null || existing?.starred == true)
+        val discTitlesJson = encodeDiscTitles(album, existing?.discTitlesJson)
 
         return AlbumEntity(
             id = album.id,
@@ -188,6 +190,16 @@ object EntityMapper {
             discTitlesJson = discTitlesJson,
             lastUpdated = serverStarredTime ?: existing?.lastUpdated ?: System.currentTimeMillis()
         )
+    }
+
+    private fun encodeDiscTitles(album: Album, fallback: String?): String? {
+        if (album.discTitles.isEmpty()) return fallback
+        return try {
+            json.encodeToString(album.discTitles)
+        } catch (e: Exception) {
+            LogManager.w("EntityMapper: Failed to encode discTitles for album ${album.id}", e)
+            fallback
+        }
     }
 
     fun toAlbum(entity: AlbumEntity, songs: List<Song> = emptyList()): Album {

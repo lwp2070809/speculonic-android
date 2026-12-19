@@ -36,16 +36,38 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE albumId = :albumId ORDER BY COALESCE(discNumber, 1), COALESCE(track, 0), id")
     suspend fun getSongsByAlbum(albumId: String): List<SongEntity>
 
-    @Query("SELECT * FROM songs WHERE starred = 1 ORDER BY lastUpdated DESC, id ASC")
+    @Query("""
+        SELECT * FROM songs
+        WHERE starred = 1
+        ORDER BY CASE WHEN starredOrder IS NULL THEN 1 ELSE 0 END ASC, starredOrder ASC, lastUpdated DESC, id ASC
+    """)
     suspend fun getStarredSongs(): List<SongEntity>
 
-    @Query("UPDATE songs SET starred = :starred, lastUpdated = :lastUpdated WHERE id = :songId")
-    suspend fun updateSongStarred(songId: String, starred: Boolean, lastUpdated: Long)
+    @Query("SELECT MIN(starredOrder) FROM songs WHERE starred = 1")
+    suspend fun getMinStarredSongOrder(): Int?
+
+    @Query("UPDATE songs SET starred = :starred, starredOrder = :starredOrder, lastUpdated = :lastUpdated WHERE id = :songId")
+    suspend fun updateSongStarred(songId: String, starred: Boolean, starredOrder: Int?, lastUpdated: Long)
+
+    @Transaction
+    suspend fun setSongStarredStatus(songId: String, starred: Boolean, lastUpdated: Long) {
+        val nextOrder = if (starred) {
+            val existing = getSongById(songId)
+            if (existing?.starred == true) {
+                existing.starredOrder
+            } else {
+                (getMinStarredSongOrder()?.coerceAtMost(0) ?: 0) - 1
+            }
+        } else {
+            null
+        }
+        updateSongStarred(songId, starred, nextOrder, lastUpdated)
+    }
 
     @Query("SELECT id FROM songs WHERE starred = 1")
     suspend fun getStarredSongIds(): List<String>
 
-    @Query("UPDATE songs SET starred = 0 WHERE id IN (:ids)")
+    @Query("UPDATE songs SET starred = 0, starredOrder = NULL WHERE id IN (:ids)")
     suspend fun unstarSongsByIdsBatch(ids: List<String>)
 
     @Transaction
@@ -73,7 +95,7 @@ interface SongDao {
         }
     }
 
-    @Query("UPDATE songs SET starred = 0")
+    @Query("UPDATE songs SET starred = 0, starredOrder = NULL")
     suspend fun clearAllSongStarredFlags()
 
     @Query("UPDATE songs SET localUri = NULL, isFullyCached = 0, isTranscoded = 0 WHERE isFullyCached = 1 AND localUri LIKE 'content://%'")
@@ -112,7 +134,7 @@ interface SongDao {
     )
     suspend fun resetNonSafCacheStatus()
 
-    @Query("SELECT id, localUri, isFullyCached, isTranscoded, starred, lastUpdated FROM songs WHERE id IN (:ids)")
+    @Query("SELECT id, localUri, isFullyCached, isTranscoded, starred, lastUpdated, starredOrder FROM songs WHERE id IN (:ids)")
     suspend fun getSongsMetadataByIds(ids: List<String>): List<SongMetadata>
 
     @Query("SELECT id, localUri, isFullyCached, isTranscoded, starred FROM songs WHERE id IN (:ids)")
@@ -144,7 +166,11 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE albumId = :albumId ORDER BY COALESCE(discNumber, 1), COALESCE(track, 0), id")
     fun getSongsByAlbumFlow(albumId: String): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE starred = 1 ORDER BY lastUpdated DESC, id ASC")
+    @Query("""
+        SELECT * FROM songs
+        WHERE starred = 1
+        ORDER BY CASE WHEN starredOrder IS NULL THEN 1 ELSE 0 END ASC, starredOrder ASC, lastUpdated DESC, id ASC
+    """)
     fun getStarredSongsFlow(): Flow<List<SongEntity>>
 
     @Query("SELECT * FROM songs ORDER BY title ASC")

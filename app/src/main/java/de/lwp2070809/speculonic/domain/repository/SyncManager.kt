@@ -449,7 +449,7 @@ class SyncManager(
             pref.saveIsSyncing(true)
             val currentTime = System.currentTimeMillis()
             onProgress?.invoke("正在执行轻量同步...")
-            albumListHelper.syncAllAlbums(type = "newest")
+            albumListHelper.syncAllAlbums(type = "newest", maxListItems = DISCOVER_NEWEST_WINDOW_SIZE)
             musicDao.repairAndCount()
             onComplete(currentTime)
         } catch (e: CancellationException) {
@@ -478,6 +478,7 @@ class SyncManager(
         private const val LOOKUP_CONCURRENCY = 8
         private const val MAX_REMOTE_VERIFY_CANDIDATES = 250
         private const val MAX_CONSECUTIVE_VERIFY_FAILURES = 16
+        private const val DISCOVER_NEWEST_WINDOW_SIZE = 20
         private const val RESOURCE_NOT_FOUND = 70
     }
 }

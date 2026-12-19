@@ -461,6 +461,7 @@
     <string name="credentials_reset_warning_message">Encrypted credentials could not be unlocked and have been cleared. Please re-enter your server address and login details to reconnect and sync your library.</string>
     <string name="refresh_offline_toast">Offline mode or no network, cannot refresh</string>
     <string name="refresh_failed">Refresh failed</string>
+    <string name="refresh_incomplete_pagination">Refresh failed due to inconsistent server pagination. Please try again.</string>
     <string name="cd_expand">Expand</string>
     <string name="cd_collapse">Collapse</string>
     <string name="yes">Yes</string>

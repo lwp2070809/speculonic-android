@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import de.lwp2070809.speculonic.data.db.dao.MusicDao
 import de.lwp2070809.speculonic.data.db.entities.AlbumEntity
 import de.lwp2070809.speculonic.data.db.entities.AlbumListItemEntity
+import de.lwp2070809.speculonic.data.db.entities.ArtistAlbumCrossRef
 import de.lwp2070809.speculonic.data.db.entities.ArtistEntity
 import de.lwp2070809.speculonic.data.db.entities.PlaybackQueueEntity
 import de.lwp2070809.speculonic.data.db.entities.PlaylistEntity
@@ -21,6 +22,7 @@ import de.lwp2070809.speculonic.data.db.entities.SyncTempIdEntity
     entities = [
         ArtistEntity::class,
         AlbumEntity::class,
+        ArtistAlbumCrossRef::class,
         AlbumListItemEntity::class,
         SongEntity::class,
         PlaylistEntity::class,
@@ -28,7 +30,7 @@ import de.lwp2070809.speculonic.data.db.entities.SyncTempIdEntity
         PlaybackQueueEntity::class,
         SyncTempIdEntity::class
     ],
-    version = 28,
+    version = 29,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 27, to = 28, spec = AppDatabase.MigrationSpec27To28::class)
@@ -150,6 +152,19 @@ abstract class AppDatabase : RoomDatabase() {
                 "DROP INDEX IF EXISTS `index_playlist_song_cross_ref_playlistId_songId_order`",
                 "CREATE INDEX IF NOT EXISTS `index_playlist_song_cross_ref_playlistId_order` " +
                     "ON `playlist_song_cross_ref` (`playlistId`, `order`)"
+            ),
+            migration(
+                28, 29,
+                "ALTER TABLE `songs` ADD COLUMN `starredOrder` INTEGER DEFAULT NULL",
+                "DROP INDEX IF EXISTS `index_songs_starred`",
+                "CREATE INDEX IF NOT EXISTS `index_songs_starred_starredOrder` ON `songs` (`starred`, `starredOrder`)",
+                "CREATE TABLE IF NOT EXISTS `artist_album_cross_ref` (" +
+                    "`artistId` TEXT NOT NULL, `albumId` TEXT NOT NULL, " +
+                    "PRIMARY KEY(`artistId`, `albumId`), " +
+                    "FOREIGN KEY(`artistId`) REFERENCES `artists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`albumId`) REFERENCES `albums`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                "CREATE INDEX IF NOT EXISTS `index_artist_album_cross_ref_albumId` " +
+                    "ON `artist_album_cross_ref` (`albumId`)"
             )
         )
     }

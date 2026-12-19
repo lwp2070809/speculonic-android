@@ -54,8 +54,15 @@ class UserActionRepository(
             val starred2 = response.response.starred2 ?: Starred2Response()
 
             database.withTransaction {
-                val songEntities = EntityMapper.mergeSongsPreservingLocal(starred2.song, musicDao, forceStarred = true)
-                val (albumEntities, listItems) = buildStarredAlbumsPayload(starred2.album)
+                val starredSongs = starred2.song.distinctBy { it.id }
+                val starredOrderById = starredSongs.withIndex().associate { (index, song) -> song.id to index }
+                val songEntities = EntityMapper.mergeSongsPreservingLocal(
+                    songs = starredSongs,
+                    musicDao = musicDao,
+                    forceStarred = true,
+                    starredOrderById = starredOrderById
+                )
+                val (albumEntities, listItems) = buildStarredAlbumsPayload(starred2.album.distinctBy { it.id })
                 musicDao.syncStarredData(songEntities, albumEntities, listItems)
             }
 
@@ -99,23 +106,29 @@ class UserActionRepository(
     }
 
     suspend fun starSong(id: String, star: Boolean): Boolean = songStarMutex(id).withLock {
-        val rollbackStar = musicDao.getSongById(id)?.starred ?: !star
+        val existing = musicDao.getSongById(id)
+        val rollbackStar = existing?.starred ?: !star
+        val rollbackOrder = existing?.starredOrder
+        val rollbackLastUpdated = existing?.lastUpdated ?: System.currentTimeMillis()
         executeOptimisticStar(
             id = id,
             star = star,
-            applyLocal = { musicDao.updateSongStarred(id, star, System.currentTimeMillis()) },
-            rollbackLocal = { musicDao.updateSongStarred(id, rollbackStar, System.currentTimeMillis()) }
+            applyLocal = { musicDao.setSongStarredStatus(id, star, System.currentTimeMillis()) },
+            rollbackLocal = { musicDao.updateSongStarred(id, rollbackStar, rollbackOrder, rollbackLastUpdated) }
         )
     }
 
     suspend fun starAlbum(id: String, star: Boolean): Boolean = albumStarMutex(id).withLock {
-        val rollbackStar = musicDao.getAlbumById(id)?.starred ?: !star
+        val existing = musicDao.getAlbumById(id)
+        val rollbackStar = existing?.starred ?: !star
+        val rollbackOrder = musicDao.getStarredAlbumOrder(id)
+        val rollbackLastUpdated = existing?.lastUpdated ?: System.currentTimeMillis()
         val currentTime = System.currentTimeMillis()
         executeOptimisticStar(
             id = id,
             star = star,
             applyLocal = { musicDao.setAlbumStarredStatus(id, star, currentTime) },
-            rollbackLocal = { musicDao.setAlbumStarredStatus(id, rollbackStar, System.currentTimeMillis()) }
+            rollbackLocal = { musicDao.restoreAlbumStarredStatus(id, rollbackStar, rollbackOrder, rollbackLastUpdated) }
         )
     }
 

@@ -27,7 +27,7 @@ internal class Id3SyncExecutor(
 ) {
     suspend fun execute(onProgress: (suspend (String) -> Unit)?) {
         syncAllArtists()
-        val albumIds = albumListHelper.syncAllAlbums(recordTempIds = true)
+        val albumIds = albumListHelper.syncAllAlbums(recordTempIds = true, persistListItems = false)
         val failedAlbums = syncSongsByAlbums(albumIds, onProgress)
         if (failedAlbums > 0) {
             throw IOException("ID3 sync incomplete: $failedAlbums/${albumIds.size} albums failed")
