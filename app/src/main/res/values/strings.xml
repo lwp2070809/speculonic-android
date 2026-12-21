@@ -444,13 +444,8 @@
     <string name="widget_action_pause">Pause</string>
     <string name="widget_action_previous">Previous</string>
     <string name="widget_action_next">Next</string>
-    <string name="widget_settings_title">Widget Settings</string>
-    <string name="widget_opacity">Widget Opacity</string>
-    <string name="widget_opacity_desc">Adjust background transparency of the music widget</string>
-    <string name="widget_preview">Preview</string>
     <string name="widget_preview_title">Speculonic Music</string>
     <string name="widget_preview_subtitle">Now Playing</string>
-    <string name="action_save">Save</string>
     <string name="clear_cover_art_cache_title">Clear Cover Art Cache</string>
     <string name="clear_cover_art_cache_confirm">Clear all cached album and artist images?</string>
     <string name="clear_playback_cache_title">Clear Playback Buffer</string>

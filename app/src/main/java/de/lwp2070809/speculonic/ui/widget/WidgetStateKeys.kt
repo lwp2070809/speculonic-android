@@ -8,8 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  * Speculonic 桌面微件 Glance Preferences 状态存储键与共享默认常量
  */
 object WidgetStateKeys {
-    const val DEFAULT_BACKGROUND_ALPHA = 0.85f
-    const val COVER_PRELOAD_DP = 180
+    const val DEFAULT_BACKGROUND_ALPHA = 0.80f
+    const val COVER_PRELOAD_DP = 64
 
     val KEY_SONG_ID = stringPreferencesKey("song_id")
     val KEY_TITLE = stringPreferencesKey("title")

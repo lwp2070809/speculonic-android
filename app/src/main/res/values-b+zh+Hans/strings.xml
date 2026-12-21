@@ -436,13 +436,8 @@
     <string name="widget_action_pause">暂停</string>
     <string name="widget_action_previous">上一首</string>
     <string name="widget_action_next">下一首</string>
-    <string name="widget_settings_title">微件设置</string>
-    <string name="widget_opacity">微件不透明度</string>
-    <string name="widget_opacity_desc">调节桌面音乐微件的卡片背景透明度</string>
-    <string name="widget_preview">效果预览</string>
     <string name="widget_preview_title">Speculonic 音乐</string>
     <string name="widget_preview_subtitle">正在播放</string>
-    <string name="action_save">保存</string>
     <string name="clear_cover_art_cache_title">清除封面缓存</string>
     <string name="clear_cover_art_cache_confirm">清除所有已缓存的专辑和艺术家图片？</string>
     <string name="clear_playback_cache_title">清除播放缓冲</string>

@@ -28,8 +28,8 @@ import kotlin.math.sqrt
 object WidgetCoverLoader {
     private const val TAG = "WidgetCoverLoader"
     private const val COVER_CACHE_MAX_SIZE_KB = 4 * 1024
-    private const val MIN_TARGET_PX = 120
-    private const val MAX_TARGET_PX = 360
+    private const val MIN_TARGET_PX = 128
+    private const val MAX_TARGET_PX = 256
     private const val BYTES_PER_KB = 1024
     private const val WIDGET_MEMORY_CAP_MULTIPLIER = 6L
     private const val RGB_565_BYTES_PER_PIXEL = 2L

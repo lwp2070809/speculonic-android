@@ -148,21 +148,28 @@ object SpeculonicWidgetUpdater {
     }
 
     /**
-     * 在 Glance 自身持有的长生命周期会话（如 provideGlance）中直接同步状态并预热封面，
-     * 避免触发额外防抖延时或死循环重入 update()。
+     * 在 Glance 自身持有的长生命周期会话（如 provideGlance）中同步状态：
+     * 仅执行快速本地状态落库以确保首帧立即渲染；若封面未命中内存缓存则交由后台防抖队列异步预热刷新，
+     * 避免网络拉图阻塞首帧或死循环重入 update()。
      */
     suspend fun syncWidgetStateInSession(context: Context, glanceId: GlanceId) = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
+        var needsAsyncCoverPreload = false
         updateMutex.withLock {
             try {
                 val payload = resolveWidgetTrackPayload(widgetEntryPoint(appContext))
-                preloadWidgetCoverArt(appContext, payload)
                 writePayloadToWidget(appContext, glanceId, payload)
+                val hasCoverKey = payload.hasTrack && (payload.artworkUri.isNotEmpty() || payload.songId.isNotEmpty())
+                needsAsyncCoverPreload = hasCoverKey &&
+                    WidgetCoverLoader.getCoverFromCache(payload.songId, payload.artworkUri) == null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 LogManager.w("SpeculonicWidgetUpdater: Failed to sync widget in session: ${e.message}")
             }
+        }
+        if (needsAsyncCoverPreload) {
+            enqueueUpdate(appContext)
         }
     }
 
@@ -276,8 +283,7 @@ object SpeculonicWidgetUpdater {
     ): Boolean {
         var changed = false
         updateAppWidgetState(context, glanceId) { prefs ->
-            val needsInitAlpha = !prefs.contains(WidgetStateKeys.KEY_BACKGROUND_ALPHA)
-            val alreadyMatches = !needsInitAlpha &&
+            val alreadyMatches =
                 prefs[WidgetStateKeys.KEY_SONG_ID] == payload.songId &&
                 prefs[WidgetStateKeys.KEY_TITLE] == payload.title &&
                 prefs[WidgetStateKeys.KEY_ARTIST] == payload.artist &&
@@ -294,9 +300,6 @@ object SpeculonicWidgetUpdater {
                 prefs[WidgetStateKeys.KEY_ARTWORK_URI] = payload.artworkUri
                 prefs[WidgetStateKeys.KEY_IS_PLAYING] = payload.isPlaying
                 prefs[WidgetStateKeys.KEY_HAS_TRACK] = payload.hasTrack
-                if (needsInitAlpha) {
-                    prefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] = WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
-                }
             }
         }
         return changed
