@@ -28,13 +28,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,25 +96,33 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class LogLevelSelection(val level: LogLevel, val kaguyaEnabled: Boolean) {
-    DEBUG(LogLevel.DEBUG, false),
-    INFO(LogLevel.INFO, false),
-    WARN(LogLevel.WARN, false),
-    ERROR(LogLevel.ERROR, false),
-    KAGUYA(LogLevel.INFO, true);
+private data class LogLevelOption(
+    val level: LogLevel,
+    val easterEggEnabled: Boolean,
+    val label: String
+)
 
-    companion object {
-        fun from(level: LogLevel, kaguyaEnabled: Boolean): LogLevelSelection = when {
-            kaguyaEnabled -> KAGUYA
-            level == LogLevel.DEBUG -> DEBUG
-            level == LogLevel.WARN -> WARN
-            level == LogLevel.ERROR -> ERROR
-            else -> INFO
-        }
-    }
+private val LogLevelOptions: List<LogLevelOption> = buildList {
+    LogLevel.entries.forEach { add(LogLevelOption(it, false, it.name)) }
+    add(LogLevelOption(LogLevel.INFO, true, LogEasterEggDecorator.OPTION_LABEL))
 }
 
-private val LogLevelSelectionOptions = LogLevelSelection.entries.map { it to it.name }
+private val LogLevelDropdownOptions: List<Pair<LogLevelOption, String>> =
+    LogLevelOptions.map { it to it.label }
+
+private fun resolveLogLevelOption(level: LogLevel, easterEggEnabled: Boolean): LogLevelOption {
+    if (easterEggEnabled) {
+        return LogLevelOptions.first { it.easterEggEnabled }
+    }
+    return LogLevelOptions.first { !it.easterEggEnabled && it.level == level }
+}
+
+private fun logLevelColor(level: LogLevel, colorScheme: ColorScheme): Color = when (level) {
+    LogLevel.ERROR -> colorScheme.error
+    LogLevel.WARN -> colorScheme.tertiary
+    LogLevel.INFO -> colorScheme.primary
+    LogLevel.DEBUG -> colorScheme.onSurfaceVariant
+}
 
 private val LogLevelSaver = Saver<LogLevel?, String>(
     save = { it?.name.orEmpty() },
@@ -145,13 +153,13 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
                 bottom = SettingsConstants.PAGE_PADDING + LocalMiniPlayerBottomInset.current
             )
     ) {
-        val currentSelection = LogLevelSelection.from(uiState.logLevel, uiState.kaguyaEasterEggEnabled)
+        val currentSelection = resolveLogLevelOption(uiState.logLevel, uiState.kaguyaEasterEggEnabled)
         SettingsDropdown(
             label = stringResource(R.string.log_level),
             selectedOption = currentSelection,
-            options = LogLevelSelectionOptions,
+            options = LogLevelDropdownOptions,
             onOptionSelected = { selection ->
-                viewModel.updateLogConfig(selection.level, selection.kaguyaEnabled)
+                viewModel.updateLogConfig(selection.level, selection.easterEggEnabled)
             }
         )
 
@@ -167,7 +175,7 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
 
     if (showLogViewer) {
         LogViewerDialog(
-            isKaguya = uiState.kaguyaEasterEggEnabled,
+            isEasterEggEnabled = uiState.kaguyaEasterEggEnabled,
             isExpandedDialog = isDualPane,
             filterLevel = filterLevel,
             onFilterLevelChange = { filterLevel = it },
@@ -181,7 +189,7 @@ fun AdvancedSettings(viewModel: GeneralSettingsViewModel, topBarState: TopBarSta
 
 @Composable
 fun LogViewerPane(
-    isKaguya: Boolean,
+    isEasterEggEnabled: Boolean,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
@@ -224,16 +232,37 @@ fun LogViewerPane(
         PaddingValues(0.dp)
     }
 
-    val wallpaperRes = remember(isKaguya) {
-        if (isKaguya) LogEasterEggDecorator.pickRandomWallpaper() else null
+    val wallpaperIndex = rememberSaveable(isEasterEggEnabled) {
+        if (isEasterEggEnabled && LogEasterEggWallpaper.isAvailable) {
+            LogEasterEggWallpaper.pickRandomIndex()
+        } else {
+            LogEasterEggWallpaper.UNSET_INDEX
+        }
     }
-    val introTimestamp = rememberSaveable { LogEasterEggDecorator.currentTimestamp() }
-    val showEasterEggRows = isKaguya && activeFilterLevel == null && activeFilterTag == null
-    val initialGroups = remember(showEasterEggRows, languageCode) {
-        if (showEasterEggRows) LogEasterEggDecorator.getCachedGroups(languageCode).orEmpty() else emptyList()
+    val wallpaperRes = if (isEasterEggEnabled) {
+        LogEasterEggWallpaper.resolveResId(wallpaperIndex)
+    } else {
+        null
     }
-    val easterEggGroups by produceState(initialValue = initialGroups, showEasterEggRows, languageCode) {
-        value = if (showEasterEggRows) LogEasterEggDecorator.loadGroups(context, languageCode) else emptyList()
+    val hasWallpaperBackground = wallpaperRes != null
+    val introTimestamp = rememberSaveable(isEasterEggEnabled) {
+        if (isEasterEggEnabled) LogEasterEggDecorator.currentTimestamp() else ""
+    }
+    val sessionSeed = rememberSaveable(isEasterEggEnabled) {
+        if (isEasterEggEnabled) LogEasterEggDecorator.nextSessionSeed() else 0L
+    }
+    val showEasterEggRows = isEasterEggEnabled && activeFilterLevel == null && activeFilterTag == null
+    val cachedCatalog = remember(showEasterEggRows, languageCode) {
+        if (showEasterEggRows) LogEasterEggDecorator.getCachedCatalog(languageCode) else EasterEggCatalog.EMPTY
+    }
+    val easterEggCatalog = if (cachedCatalog != null) {
+        cachedCatalog
+    } else {
+        val appContext = context.applicationContext
+        val loaded by produceState(initialValue = EasterEggCatalog.EMPTY, languageCode) {
+            value = LogEasterEggDecorator.loadCatalog(appContext, languageCode)
+        }
+        loaded
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -259,9 +288,9 @@ fun LogViewerPane(
             }
         }
     }
-    val decoratedRows = remember(logs, showEasterEggRows, introTimestamp, easterEggGroups) {
+    val decoratedRows = remember(logs, showEasterEggRows, introTimestamp, easterEggCatalog, sessionSeed) {
         if (showEasterEggRows) {
-            LogEasterEggDecorator.decorateLogs(logs, introTimestamp, easterEggGroups)
+            LogEasterEggDecorator.decorateLogs(logs, introTimestamp, easterEggCatalog, sessionSeed)
         } else {
             emptyList()
         }
@@ -270,11 +299,11 @@ fun LogViewerPane(
 
     Surface(
         modifier = modifier,
-        color = if (isKaguya) Color.Transparent else containerColor
+        color = if (hasWallpaperBackground) Color.Transparent else containerColor
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (isKaguya && wallpaperRes != null) {
-                KaguyaLogBackground(wallpaperRes = wallpaperRes, isSystemDark = isSystemDark)
+            if (wallpaperRes != null) {
+                LogEasterEggBackground(wallpaperRes = wallpaperRes, isSystemDark = isSystemDark)
             }
 
             Column(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
@@ -341,6 +370,7 @@ fun LogViewerPane(
                     }
                 }
                 HorizontalDivider()
+                val rowCount = if (showEasterEggRows) decoratedRows.size else filteredLogs.size
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -353,49 +383,34 @@ fun LogViewerPane(
                         bottom = 8.dp + listSafeInsets.calculateBottomPadding()
                     )
                 ) {
-                    if (showEasterEggRows) {
-                        items(
-                            items = decoratedRows,
-                            key = { it.key },
-                            contentType = { "log_item" }
-                        ) { row ->
-                            val color = when (row) {
-                                is LogDisplayRow.EasterEgg -> colorScheme.primary
-                                is LogDisplayRow.Standard -> when (row.entry.level) {
-                                    LogLevel.ERROR -> colorScheme.error
-                                    LogLevel.WARN -> colorScheme.tertiary
-                                    LogLevel.INFO -> colorScheme.primary
-                                    LogLevel.DEBUG -> colorScheme.onSurfaceVariant
-                                }
+                    items(
+                        count = rowCount,
+                        key = { index ->
+                            if (showEasterEggRows) decoratedRows[index].key else filteredLogs[index].id
+                        },
+                        contentType = { "log_item" }
+                    ) { index ->
+                        val color: Color
+                        val text: String
+                        if (showEasterEggRows) {
+                            val row = decoratedRows[index]
+                            color = when (row) {
+                                is LogDisplayRow.Decoration -> colorScheme.primary
+                                is LogDisplayRow.Standard -> logLevelColor(row.entry.level, colorScheme)
                             }
-                            Text(
-                                text = LogEasterEggDecorator.formatRow(row, isKaguya = true),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = color,
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            )
+                            text = LogEasterEggDecorator.formatRow(row, isEasterEggEnabled = true)
+                        } else {
+                            val entry = filteredLogs[index]
+                            color = logLevelColor(entry.level, colorScheme)
+                            text = LogEasterEggDecorator.formatEntry(entry, isEasterEggEnabled = isEasterEggEnabled)
                         }
-                    } else {
-                        items(
-                            items = filteredLogs,
-                            key = { it.id },
-                            contentType = { "log_item" }
-                        ) { entry ->
-                            val color = when (entry.level) {
-                                LogLevel.ERROR -> colorScheme.error
-                                LogLevel.WARN -> colorScheme.tertiary
-                                LogLevel.INFO -> colorScheme.primary
-                                LogLevel.DEBUG -> colorScheme.onSurfaceVariant
-                            }
-                            Text(
-                                text = LogEasterEggDecorator.formatEntry(entry, isKaguya = isKaguya),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = color,
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            )
-                        }
+                        Text(
+                            text = text,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            color = color,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
                     }
                 }
             }
@@ -533,7 +548,7 @@ private fun <T> LogFilterMenuButton(
 
 @Composable
 fun LogViewerDialog(
-    isKaguya: Boolean,
+    isEasterEggEnabled: Boolean,
     onDismiss: () -> Unit,
     isExpandedDialog: Boolean = false,
     filterLevel: LogLevel? = null,
@@ -562,7 +577,7 @@ fun LogViewerDialog(
                 tonalElevation = SettingsConstants.DIALOG_TONAL_ELEVATION
             ) {
                 LogViewerPane(
-                    isKaguya = isKaguya,
+                    isEasterEggEnabled = isEasterEggEnabled,
                     onClose = onDismiss,
                     applySystemBarInsets = false,
                     filterLevel = filterLevel,
@@ -586,7 +601,7 @@ fun LogViewerDialog(
     ) {
         val view = LocalView.current
         val isSystemDark = isSystemInDarkTheme()
-        val isLightSurface = if (isKaguya) {
+        val isLightSurface = if (isEasterEggEnabled && LogEasterEggWallpaper.isAvailable) {
             !isSystemDark
         } else {
             MaterialTheme.colorScheme.surface.luminance() > 0.5f
@@ -603,7 +618,7 @@ fun LogViewerDialog(
         }
 
         LogViewerPane(
-            isKaguya = isKaguya,
+            isEasterEggEnabled = isEasterEggEnabled,
             onClose = onDismiss,
             applySystemBarInsets = true,
             filterLevel = filterLevel,
