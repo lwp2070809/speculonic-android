@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.annotation.StringRes
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -27,6 +28,7 @@ import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
@@ -76,7 +78,6 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         // 在 provideContent 之外单次解析动态色值与维护活跃会话期位图缓存，避免响应式尺寸桶重复查询与构造
         val daySurfaceHighest = dynamicLightColorScheme(context).surfaceContainerHighest
         val nightSurfaceHighest = dynamicDarkColorScheme(context).surfaceContainerHighest
-        val isTablet = context.resources.configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP
         var cachedCoverKey: String? = null
         var cachedCoverBitmap: Bitmap? = null
 
@@ -92,9 +93,9 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
             WidgetGlanceBody(
                 context = context,
+                glanceId = id,
                 currentPrefs = currentPrefs,
                 currentCoverBitmap = cachedCoverBitmap,
-                isTablet = isTablet,
                 daySurfaceHighest = daySurfaceHighest,
                 nightSurfaceHighest = nightSurfaceHighest
             )
@@ -104,9 +105,9 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
     @Composable
     private fun WidgetGlanceBody(
         context: Context,
+        glanceId: GlanceId,
         currentPrefs: Preferences,
         currentCoverBitmap: Bitmap?,
-        isTablet: Boolean,
         daySurfaceHighest: Color,
         nightSurfaceHighest: Color
     ) {
@@ -117,7 +118,21 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
         val isPlaying = (currentPrefs[WidgetStateKeys.KEY_IS_PLAYING] ?: false) && PlaybackService.isServiceActive
         val backgroundAlpha =
             currentPrefs[WidgetStateKeys.KEY_BACKGROUND_ALPHA] ?: WidgetStateKeys.DEFAULT_BACKGROUND_ALPHA
-        val layoutSpec = resolveLayoutSpec(LocalSize.current, isTablet = isTablet)
+        val currentContext = LocalContext.current
+        val currentSize = LocalSize.current
+        val smallestScreenWidthDp = currentContext.resources.configuration.smallestScreenWidthDp
+        val isTablet = smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP
+        val portraitWidthDp = if (isTablet) {
+            currentSize.width.value.toInt()
+        } else {
+            resolvePortraitWidthDp(currentContext, glanceId, currentSize.width.value.toInt())
+        }
+        val layoutSpec = resolveLayoutSpec(
+            size = currentSize,
+            isTablet = isTablet,
+            smallestScreenWidthDp = smallestScreenWidthDp,
+            portraitWidthDp = portraitWidthDp
+        )
 
         val containerColor = ColorProvider(
             day = daySurfaceHighest.copy(alpha = backgroundAlpha),
@@ -495,6 +510,8 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
 
     companion object {
         private const val TABLET_SMALLEST_WIDTH_DP = 600
+        private const val DEFAULT_PHONE_SCREEN_WIDTH_DP = 412
+        private const val PHONE_EXPANDED_WIDTH_RATIO = 0.70f
         private const val EXPANDED_LAYOUT_MIN_WIDTH_DP = 270
         private const val PHONE_WIDE_LAYOUT_MIN_WIDTH_DP = 340
         private const val COMPACT_ROW_MAX_HEIGHT_DP = 72
@@ -569,13 +586,23 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
             )
         }
 
-        internal fun resolveLayoutSpec(size: DpSize, isTablet: Boolean): WidgetLayoutSpec {
+        internal fun resolveLayoutSpec(
+            size: DpSize,
+            isTablet: Boolean,
+            smallestScreenWidthDp: Int = DEFAULT_PHONE_SCREEN_WIDTH_DP,
+            portraitWidthDp: Int = size.width.value.toInt()
+        ): WidgetLayoutSpec {
             val widthDp = size.width.value.toInt()
             val heightDp = size.height.value.toInt()
             val isTwoTier = isTablet && heightDp >= TABLET_ROW_MIN_HEIGHT_DP && widthDp < WIDE_LAYOUT_MIN_WIDTH_DP
             val isTabletWide = isTablet && widthDp >= WIDE_LAYOUT_MIN_WIDTH_DP
-            val isWidePhone = !isTablet && widthDp >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP && heightDp >= COMPACT_ROW_MAX_HEIGHT_DP
-            val showExpandedControls = widthDp >= EXPANDED_LAYOUT_MIN_WIDTH_DP
+            val showExpandedControls = shouldShowExpandedControls(
+                isTablet = isTablet,
+                widthDp = widthDp,
+                portraitWidthDp = portraitWidthDp,
+                smallestScreenWidthDp = smallestScreenWidthDp
+            )
+            val isWidePhone = isWidePhoneLayout(isTablet, showExpandedControls, widthDp, heightDp)
 
             val verticalPaddingDp = if (heightDp < COMPACT_ROW_MAX_HEIGHT_DP) {
                 VERTICAL_PADDING_COMPACT_DP
@@ -616,6 +643,39 @@ class SpeculonicMusicWidget : GlanceAppWidget() {
                 showPrevious = showExpandedControls,
                 includeAlbumInSubtitle = showExpandedControls
             )
+        }
+
+        private fun shouldShowExpandedControls(
+            isTablet: Boolean,
+            widthDp: Int,
+            portraitWidthDp: Int,
+            smallestScreenWidthDp: Int
+        ): Boolean = when {
+            isTablet -> widthDp >= EXPANDED_LAYOUT_MIN_WIDTH_DP
+            smallestScreenWidthDp <= 0 -> portraitWidthDp >= EXPANDED_LAYOUT_MIN_WIDTH_DP
+            else -> portraitWidthDp.toFloat() / smallestScreenWidthDp.toFloat() >= PHONE_EXPANDED_WIDTH_RATIO
+        }
+
+        private fun isWidePhoneLayout(
+            isTablet: Boolean,
+            showExpandedControls: Boolean,
+            widthDp: Int,
+            heightDp: Int
+        ): Boolean = !isTablet &&
+            showExpandedControls &&
+            widthDp >= PHONE_WIDE_LAYOUT_MIN_WIDTH_DP &&
+            heightDp >= COMPACT_ROW_MAX_HEIGHT_DP
+
+        private fun resolvePortraitWidthDp(context: Context, glanceId: GlanceId, fallbackWidthDp: Int): Int = try {
+            val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+            val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+            val sizes = options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+            sizes?.map { it.width.toInt() }?.filter { it > 0 }?.minOrNull()
+                ?: options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 }
+                ?: fallbackWidthDp
+        } catch (e: Exception) {
+            LogManager.w("SpeculonicMusicWidget: Failed to read widget options width: ${e.message}")
+            fallbackWidthDp
         }
 
         private fun resolveTier(
