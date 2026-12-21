@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -373,25 +374,34 @@ private val DetailPaneMetadata = ListDetailSceneStrategy.detailPane() + metadata
 
 @Composable
 private fun DualPaneDetailCard(
-    contentModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
+    isDualPaneCard: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val containerColor = if (isDualPaneCard) MaterialTheme.colorScheme.surfaceContainerLow else backgroundColor
+    val providedContainerColor = if (isDualPaneCard) containerColor else Color.Unspecified
+    val outerModifier = Modifier
+        .fillMaxSize()
+        .background(backgroundColor)
+        .let { base ->
+            if (isDualPaneCard) {
+                base
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                    .padding(start = 16.dp, end = 16.dp)
+            } else {
+                base
+            }
+        }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
-            .padding(start = 16.dp, end = 16.dp)
-    ) {
+    Box(modifier = outerModifier) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .then(contentModifier),
+                .then(modifier),
             color = containerColor
         ) {
-            CompositionLocalProvider(LocalDetailContainerColor provides containerColor) {
+            CompositionLocalProvider(LocalDetailContainerColor provides providedContainerColor) {
                 content()
             }
         }
@@ -466,19 +476,13 @@ internal class ClickBlockerNavEntryDecorator<T : Any> : NavEntryDecorator<T>(
         }
         val isDualPane = LocalIsDualPane.current
         val isDetailPane = entry.metadata.contains(DualPaneDetailKey)
-        if (isDualPane && isDetailPane) {
-            DualPaneDetailCard(contentModifier = blockerModifier) {
-                entry.Content()
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .then(blockerModifier)
-            ) {
-                entry.Content()
-            }
+        // Keep a single content call site across single/dual-pane switches so rememberSaveable
+        // keys inside detail screens stay identical when rotating or folding/unfolding.
+        DualPaneDetailCard(
+            modifier = blockerModifier,
+            isDualPaneCard = isDualPane && isDetailPane
+        ) {
+            entry.Content()
         }
     }
 )

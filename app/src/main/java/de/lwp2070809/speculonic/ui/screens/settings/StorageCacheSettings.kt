@@ -69,6 +69,7 @@ fun StorageCacheSettings(
     LaunchedEffect(Unit) { viewModel.refreshCacheSize() }
 
     val context = LocalContext.current
+    val safPermissionPersistFailedMsg = stringResource(R.string.saf_permission_persist_failed)
     val directoryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
@@ -81,7 +82,7 @@ fun StorageCacheSettings(
                 LogManager.e("StorageCacheSettings: Failed to take persistable URI permission", e)
                 Toast.makeText(
                     context,
-                    context.getString(R.string.saf_permission_persist_failed),
+                    safPermissionPersistFailedMsg,
                     Toast.LENGTH_LONG
                 ).show()
             }

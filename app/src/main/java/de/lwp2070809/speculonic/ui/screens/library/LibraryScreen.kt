@@ -127,6 +127,7 @@ fun LibraryScreen(
             if (showEmptyState) {
                 EmptyStateView(
                     message = stringResource(R.string.no_content_available),
+                    modifier = Modifier.fillMaxSize(),
                     icon = painterResource(R.drawable.ic_symbol_library_music),
                     iconSize = 72.dp,
                     iconTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)

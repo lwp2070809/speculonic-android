@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,23 +61,23 @@ import de.lwp2070809.speculonic.util.MediaFormatUtils
  */
 @Composable
 fun rememberSongListItemStrings(): SongListItemStrings {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val configuration = LocalConfiguration.current
-    return remember(context, configuration) {
+    return remember(resources, configuration) {
         SongListItemStrings(
-            successMsg = context.getString(R.string.add_to_playlist_success),
-            existsMsg = context.getString(R.string.song_already_in_playlist),
-            errorMsg = context.getString(R.string.add_to_playlist_error),
-            cdDownloaded = context.getString(R.string.cd_downloaded),
-            cdStar = context.getString(R.string.cd_star),
-            moreOptions = context.getString(R.string.more_options),
-            download = context.getString(R.string.download),
-            removeDownload = context.getString(R.string.remove_download),
-            songDetails = context.getString(R.string.song_details),
-            addToPlaylist = context.getString(R.string.add_to_playlist),
-            removeFromPlaylist = context.getString(R.string.remove_from_playlist),
-            incompatibleDownloadedTemplate = context.getString(R.string.incompatible_downloaded_hint),
-            unsupportedFormatTemplate = context.getString(R.string.unsupported_format_hint)
+            successMsg = resources.getString(R.string.add_to_playlist_success),
+            existsMsg = resources.getString(R.string.song_already_in_playlist),
+            errorMsg = resources.getString(R.string.add_to_playlist_error),
+            cdDownloaded = resources.getString(R.string.cd_downloaded),
+            cdStar = resources.getString(R.string.cd_star),
+            moreOptions = resources.getString(R.string.more_options),
+            download = resources.getString(R.string.download),
+            removeDownload = resources.getString(R.string.remove_download),
+            songDetails = resources.getString(R.string.song_details),
+            addToPlaylist = resources.getString(R.string.add_to_playlist),
+            removeFromPlaylist = resources.getString(R.string.remove_from_playlist),
+            incompatibleDownloadedTemplate = resources.getString(R.string.incompatible_downloaded_hint),
+            unsupportedFormatTemplate = resources.getString(R.string.unsupported_format_hint)
         )
     }
 }

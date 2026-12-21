@@ -128,10 +128,7 @@
     <string name="clear">清除</string>
 
     
-    <string name="first_sync_title">首次同步</string>
-    <string name="first_sync_message">服务器配置成功！建议立即执行一次全量元数据同步，是否现在开始？</string>
     <string name="sync_now">立即同步</string>
-    <string name="sync_later">稍后</string>
     <string name="first_sync_loading">正在进行首次元数据同步，请稍候…</string>
     <string name="no_content_available">暂无内容。</string>
 
@@ -244,7 +241,6 @@
 
     <string name="sync_cover_art_preparing">正在准备同步专辑封面…</string>
 
-    <string name="song_info">歌曲信息</string>
     <string name="pinned_playlists">钉选歌单</string>
     <string name="general_info">一般信息</string>
     <string name="metadata_tab">元数据</string>

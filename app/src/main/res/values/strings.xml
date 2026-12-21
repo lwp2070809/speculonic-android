@@ -129,10 +129,7 @@
     <string name="clear">Clear</string>
 
     
-    <string name="first_sync_title">Initial Sync</string>
-    <string name="first_sync_message">Server configured! Would you like to perform an initial metadata sync now? (Recommended)</string>
     <string name="sync_now">Sync Now</string>
-    <string name="sync_later">Later</string>
     <string name="first_sync_loading">Initial metadata synchronization running, please wait…</string>
     <string name="no_content_available">No content available.</string>
 
@@ -249,7 +246,6 @@
 
     <string name="sync_cover_art_preparing">Preparing to sync album covers…</string>
 
-    <string name="song_info">Song Info</string>
     <string name="pinned_playlists">Pinned Playlists</string>
     <string name="general_info">General Info</string>
     <string name="metadata_tab">Metadata</string>

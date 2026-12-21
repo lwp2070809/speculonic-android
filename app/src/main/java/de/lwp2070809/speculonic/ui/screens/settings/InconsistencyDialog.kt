@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +47,7 @@ fun InconsistencyDialog(
 ) {
     var confirmDeleteAll by rememberSaveable { mutableStateOf(false) }
     val deletableCount = inconsistentItems.count { it.canDelete }
+    val hasItems = inconsistentItems.isNotEmpty()
     Dialog(
         onDismissRequest = { if (!isResolving) onDismissRequest() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -55,12 +55,16 @@ fun InconsistencyDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
-                .fillMaxHeight(0.8f),
+                .then(if (hasItems) Modifier.fillMaxHeight(0.8f) else Modifier),
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = SettingsConstants.DIALOG_TONAL_ELEVATION
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (hasItems) Modifier.fillMaxHeight() else Modifier)
+            ) {
                 Column(modifier = Modifier.padding(SettingsConstants.DIALOG_PADDING)) {
                     Text(
                         text = stringResource(R.string.inconsistency_dialog_title),

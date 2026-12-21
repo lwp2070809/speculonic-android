@@ -161,6 +161,20 @@ androidComponents {
                 OutputType.SINGLE -> Unit
             }
         }
+        if (!isFdroid) {
+            // AGP 9.5.3 reads the disabled UNIVERSAL output's versionCode for ProcessApplicationManifest,
+            // while ProcessMultiApkApplicationManifest compares against the first enabled ONE_OF_MANY split
+            // and copies the main manifest verbatim on match. Align UNIVERSAL so every split gets its ABI code.
+            val firstEnabledSplitVersionCode = variant.outputs
+                .firstOrNull { it.outputType == OutputType.ONE_OF_MANY && it.enabled.get() }
+                ?.versionCode
+                ?.get()
+            if (firstEnabledSplitVersionCode != null) {
+                variant.outputs
+                    .filter { it.outputType == OutputType.UNIVERSAL }
+                    .forEach { it.versionCode.set(firstEnabledSplitVersionCode) }
+            }
+        }
     }
 }
 

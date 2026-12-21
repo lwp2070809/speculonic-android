@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.os.Build
 import android.util.LruCache
 import android.view.WindowManager
 import androidx.core.graphics.scale
@@ -46,11 +45,9 @@ object WidgetCoverLoader {
         buildCacheKey(songId, uriString).takeIf { it.isNotEmpty() }?.let(coverBitmapCache::get)
 
     fun calculateWidgetMemoryCapBytes(context: Context): Long {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds
-            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
-                return WIDGET_MEMORY_CAP_MULTIPLIER * bounds.width().toLong() * bounds.height().toLong()
-            }
+        val bounds = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds
+        if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+            return WIDGET_MEMORY_CAP_MULTIPLIER * bounds.width().toLong() * bounds.height().toLong()
         }
         val dm = context.resources.displayMetrics
         return WIDGET_MEMORY_CAP_MULTIPLIER * dm.widthPixels.toLong() * dm.heightPixels.toLong()

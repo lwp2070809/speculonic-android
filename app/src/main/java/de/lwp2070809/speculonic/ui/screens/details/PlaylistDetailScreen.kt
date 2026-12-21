@@ -150,6 +150,7 @@ fun PlaylistDetailScreen(
         uiState.isDeleted -> ({
             EmptyStateView(
                 message = stringResource(R.string.playlist_not_found),
+                modifier = Modifier.fillMaxSize(),
                 icon = rememberVectorPainter(Icons.Default.Info),
                 messageStyle = MaterialTheme.typography.bodyLarge
             ) {
@@ -160,6 +161,7 @@ fun PlaylistDetailScreen(
         uiState.error != null && uiState.playlist == null -> ({
             EmptyStateView(
                 message = uiState.error.orEmpty(),
+                modifier = Modifier.fillMaxSize(),
                 messageStyle = MaterialTheme.typography.bodyLarge,
                 messageColor = MaterialTheme.colorScheme.error
             ) {

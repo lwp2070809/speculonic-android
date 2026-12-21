@@ -145,21 +145,21 @@ fun ServerSettings(
                     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
                     DashboardItem(
-                        painterResource(R.drawable.ic_symbol_storage),
-                        stringResource(R.string.server_type),
-                        caps?.type ?: unknown
+                        icon = painterResource(R.drawable.ic_symbol_storage),
+                        label = stringResource(R.string.server_type),
+                        value = caps?.type ?: unknown
                     )
                     HorizontalDivider(color = dividerColor)
                     DashboardItem(
-                        rememberVectorPainter(Icons.Default.Info),
-                        stringResource(R.string.server_version),
-                        caps?.serverVersion ?: unknown
+                        icon = rememberVectorPainter(Icons.Default.Info),
+                        label = stringResource(R.string.server_version),
+                        value = caps?.serverVersion ?: unknown
                     )
                     HorizontalDivider(color = dividerColor)
                     DashboardItem(
-                        painterResource(R.drawable.ic_symbol_code),
-                        stringResource(R.string.subsonic_api_version),
-                        caps?.subsonicApiVersion ?: unknown
+                        icon = painterResource(R.drawable.ic_symbol_code),
+                        label = stringResource(R.string.subsonic_api_version),
+                        value = caps?.subsonicApiVersion ?: unknown
                     )
                     HorizontalDivider(color = dividerColor)
                     DashboardItem(

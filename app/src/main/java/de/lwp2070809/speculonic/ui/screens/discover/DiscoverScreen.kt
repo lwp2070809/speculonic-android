@@ -107,6 +107,7 @@ fun DiscoverScreen(
         if (showOffline) {
             EmptyStateView(
                 message = stringResource(R.string.offline_mode),
+                modifier = Modifier.fillMaxSize(),
                 icon = painterResource(R.drawable.ic_symbol_wifi_off)
             )
         } else if (isEmpty && uiState.isLoading) {
@@ -134,6 +135,7 @@ fun DiscoverScreen(
         } else if (showEmptyState && isEmpty) {
             EmptyStateView(
                 message = stringResource(R.string.no_content_available),
+                modifier = Modifier.fillMaxSize(),
                 icon = painterResource(R.drawable.ic_symbol_library_music),
                 iconSize = 72.dp,
                 iconTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)

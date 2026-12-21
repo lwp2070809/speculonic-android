@@ -2,6 +2,7 @@ package de.lwp2070809.speculonic.util
 
 import android.content.Context
 import android.net.Uri
+import android.os.storage.StorageManager
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -120,20 +121,42 @@ class SongAudioMetadataExtractor @Inject constructor(
         readViaFileDescriptor(uriString, ext)?.let { return it }
 
         val uri = uriString.toUri()
-        checkCopyBudget(declaredSize(uri) ?: 0L, context.cacheDir.usableSpace)
+        val initialFreeBytes = availableCacheBytes()
+        checkCopyBudget(declaredSize(uri) ?: 0L, initialFreeBytes)
         val createdTemp = File.createTempFile("temp_tag_parsing", ".$ext", context.cacheDir)
         onTempFileCreated(createdTemp)
         val stream = context.contentResolver.openInputStream(uri) ?: return null
+        var writtenBytes = 0L
         stream.use { input ->
             createdTemp.outputStream().use { output ->
-                copyForTags(input, output) { context.cacheDir.usableSpace }
+                copyForTags(
+                    input = input,
+                    output = output,
+                    availableSpace = { (initialFreeBytes - writtenBytes).coerceAtLeast(0L) },
+                    onBytesWritten = { writtenBytes += it }
+                )
             }
         }
         currentCoroutineContext().ensureActive()
         return AudioFileIO.read(createdTemp)
     }
 
-    internal suspend fun copyForTags(input: InputStream, output: OutputStream, availableSpace: () -> Long) {
+    private fun availableCacheBytes(): Long = try {
+        val storageManager = context.getSystemService(StorageManager::class.java) ?: return 0L
+        val uuid = storageManager.getUuidForPath(context.cacheDir)
+        storageManager.getAllocatableBytes(uuid)
+    } catch (_: IOException) {
+        0L
+    } catch (_: RuntimeException) {
+        0L
+    }
+
+    internal suspend fun copyForTags(
+        input: InputStream,
+        output: OutputStream,
+        availableSpace: () -> Long,
+        onBytesWritten: (Long) -> Unit = {}
+    ) {
         val buffer = ByteArray(256 * 1024)
         var copied = 0L
         while (true) {
@@ -143,6 +166,7 @@ class SongAudioMetadataExtractor @Inject constructor(
             copied += count
             checkCopyBudget(copied, availableSpace(), pendingBytes = count.toLong())
             output.write(buffer, 0, count)
+            onBytesWritten(count.toLong())
         }
     }
 

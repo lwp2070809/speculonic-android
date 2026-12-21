@@ -24,8 +24,8 @@ import de.lwp2070809.speculonic.R
 fun DashboardItem(
     icon: Painter,
     label: String,
-    value: String? = null,
     modifier: Modifier = Modifier,
+    value: String? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     Row(
